@@ -40,7 +40,7 @@
       "mode": "subtree",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
       "ref": "gki-android13-5.15",
-      "pin": "c1d1da42b74771944207ec45aaceff9c57e84985",
+      "pin": "3bd8b4511c580bd4f956e301cc8841a7324202be",
       "paths": {
         "kernel_patches/": ""
       },
