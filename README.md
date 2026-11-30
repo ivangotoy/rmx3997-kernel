@@ -266,8 +266,9 @@ step) posts nothing: it ends red before any candidate is prepared.
 The kernel source is Linux, licensed under GPL-2.0; [COPYING](COPYING) is the
 short pointer this tree ships and the full text is in
 [LICENSES/preferred/GPL-2.0](LICENSES/preferred/GPL-2.0). The release ZIP carries
-AnyKernel3 unmodified, under its own license (included in the ZIP) and with the
-licenses of its bundled tools.
+AnyKernel3 unmodified, under its own license (`LICENSE` in the ZIP). Its tool
+binaries under `tools/` (busybox, magiskboot and the others) come as AnyKernel3
+ships them, without license files of their own.
 
 The project's own build, packaging and acceptance scripts are provided under
 GPL-2.0 as well, to match the kernel they operate on.
