@@ -908,6 +908,28 @@ class AnyKernelFetchTimeout(unittest.TestCase):
         self.assertEqual(p.call_args[0][0], 'FAIL: git fetch: timed out after 1 s')
         self.assertFalse(alive, 'helper of the timed-out git fetch is still running')
 
+    def test_timeout_is_a_fail_line(self):
+        seen = []
+
+        def run(argv, **kw):
+            seen.append(kw['env'].get('RMX_GIT_CALL'))
+            if 'fetch' in argv:
+                raise subprocess.TimeoutExpired(argv, kw['timeout'])
+            return subprocess.CompletedProcess(argv, 0, '', '')
+
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(rmx_ci.subprocess, 'run', run), \
+                mock.patch.object(rmx_ci, 'kill_marked', create=True) as killed, \
+                mock.patch.object(rmx_ci, 'anykernel_pin',
+                                  return_value=('https://forge.example.invalid/o/AnyKernel3', 'a' * 40)), \
+                mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
+            rmx_ci.cmd_anykernel(mock.Mock(stage=str(Path(d, 'stage'))))
+        self.assertEqual(e.exception.code, 1)
+        self.assertEqual(p.call_args[0][0], 'FAIL: git fetch: timed out after 600 s')
+        self.assertEqual(len(seen), 2)
+        self.assertTrue(seen[1])
+        killed.assert_called_once_with(seen[1])
+
 
 class PromotePush(unittest.TestCase):
     """promote: one atomic push with both leases, token only in the environment,
