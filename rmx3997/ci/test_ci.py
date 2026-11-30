@@ -1393,19 +1393,37 @@ class OtherChanges(unittest.TestCase):
         self.assertNotIn('anykernel3', text)
 
 class ReportOutcome(unittest.TestCase):
-    """The issue report names every step that can stop the run before the
-    build starts."""
+    """The issue report names every check that can stop the step it blames."""
 
-    def test_build_not_started(self):
+    def outcome(self, files):
         with tempfile.TemporaryDirectory() as d:
             stage = Path(d)
+            (stage / 'b').mkdir()
             (stage / 'candidate.json').write_text(json.dumps(
                 {'changed': True, 'blocked': [], 'release': {'tag': 'rmx3997-v2'}}))
-            (stage / 'config-refresh.ok').write_text('')
-            res = upstream.outcome(stage)
-        self.assertTrue(res.startswith('FAIL: build did not start ('), res)
-        for step in ('host inputs', 'AnyKernel3 fetch', 'source checks', 'config gate'):
+            for name, text in files.items():
+                (stage / name).write_text(text)
+            return upstream.outcome(stage)
+
+    def test_config_refresh(self):
+        # build.sh stops in the config refresh step before olddefconfig too
+        res = self.outcome({})
+        self.assertTrue(res.startswith('FAIL: config refresh ('), res)
+        for step in ('source checks', 'toolchain', 'host capacity', 'olddefconfig'):
             self.assertIn(step, res)
+
+    def test_build_not_started(self):
+        res = self.outcome({'config-refresh.ok': ''})
+        self.assertTrue(res.startswith('FAIL: build did not start ('), res)
+        for step in ('host inputs', 'AnyKernel3 fetch', 'host capacity', 'config gate'):
+            self.assertIn(step, res)
+
+    def test_acceptance(self):
+        res = self.outcome({'config-refresh.ok': '', 'b/build-execution.json': '{"exit_code": 0}'})
+        self.assertTrue(res.startswith('FAIL: acceptance gates ('), res)
+        for gate in ('Image contract', 'config lines', 'host paths', 'required symbols', 'OEM CRC',
+                     'struct layout'):
+            self.assertIn(gate, res)
 
 
 class NextTagPrevious(unittest.TestCase):

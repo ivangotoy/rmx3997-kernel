@@ -761,17 +761,21 @@ def outcome(stage):
     if not cand['changed']:
         return 'no automatic update applied; nothing was built'
     if not (stage / 'config-refresh.ok').exists():
-        return 'FAIL: config refresh (an existing option changed; see run log)'
+        # build.sh runs its source checks, toolchain and host capacity checks
+        # before olddefconfig in this step.
+        return ('FAIL: config refresh (source checks, toolchain, host capacity, or olddefconfig '
+                'changed an existing option; see run log)')
     if not cand.get('release'):
         return 'FAIL: release planning (next tag, README and release notes; see run log)'
     tag = cand['release']['tag']
     ex = b / 'build-execution.json'
     if not ex.exists():
-        return 'FAIL: build did not start (host inputs, AnyKernel3 fetch, source checks or config gate; see run log)'
+        return 'FAIL: build did not start (host inputs, AnyKernel3 fetch, host capacity or config gate; see run log)'
     if json.loads(ex.read_text()).get('exit_code') != 0:
         return 'FAIL: build'
     if not (b / 'acceptance.json').exists():
-        return 'FAIL: acceptance gates (OEM CRC or struct layout; see run log)'
+        return ('FAIL: acceptance gates (Image contract, config lines, host paths, required symbols, '
+                'OEM CRC or struct layout; see run log)')
     if not (b / 'dist.env').exists():
         return 'FAIL: packaging'
     if not (stage / 'promote.ok').exists():
