@@ -62,7 +62,7 @@
       "mode": "subtree",
       "url": "https://github.com/maxsteeel/nomount",
       "ref": "dev",
-      "pin": "c803cbf0ad2c2dce695cece50259c16d0a84361c",
+      "pin": "87b05967532a039f5d3bea660eadcabed43d3e71",
       "paths": {
         "kernel/src/": "fs/nomount/"
       },
