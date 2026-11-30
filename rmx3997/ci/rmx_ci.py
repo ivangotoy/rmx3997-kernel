@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -33,6 +34,8 @@ GIT_ENV = dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1
 # Stock AnyKernel3 checkout inside the stage; the workflows' "Remove build
 # tree" step and prune-stages remove work/ with it.
 AK3_DIR = 'work/anykernel3'
+# Deadline of each git call of the AnyKernel3 fetch.
+AK3_FETCH_TIMEOUT = 600
 
 
 def sha(path):
@@ -514,6 +517,21 @@ def anykernel_pin():
     return c['url'], c['pin']
 
 
+def kill_marked(marker):
+    """SIGKILL every process started with RMX_GIT_CALL=marker in its environment:
+    a timed-out git and the remote helpers it started, which outlive git and
+    stay connected to a stalled server."""
+    entry = ('RMX_GIT_CALL=' + marker).encode()
+    for p in Path('/proc').iterdir():
+        if not p.name.isdigit() or int(p.name) == os.getpid():
+            continue
+        try:
+            if entry in (p / 'environ').read_bytes().split(b'\0'):
+                os.kill(int(p.name), signal.SIGKILL)
+        except OSError:
+            continue
+
+
 def cmd_anykernel(a):
     """Fetch stock AnyKernel3 at its upstreams.json pin into the stage. The
     workflows run this before the build, so a failed fetch costs no compile."""
@@ -524,8 +542,14 @@ def cmd_anykernel(a):
     d.mkdir(parents=True)
 
     def git(*args):
-        r = subprocess.run(['git', '-C', str(d), *args], env=GIT_ENV, capture_output=True,
-                           text=True, timeout=600)
+        # Marks this call's processes, so a timeout ends git and its helpers.
+        env = dict(GIT_ENV, RMX_GIT_CALL=os.urandom(8).hex())
+        try:
+            r = subprocess.run(['git', '-C', str(d), *args], env=env, capture_output=True,
+                               text=True, timeout=AK3_FETCH_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            kill_marked(env['RMX_GIT_CALL'])
+            die('git %s: timed out after %d s' % (args[0], AK3_FETCH_TIMEOUT))
         if r.returncode:
             die('git %s: %s' % (args[0], r.stderr.strip()[-400:]))
         return r.stdout.strip()

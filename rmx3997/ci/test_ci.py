@@ -862,6 +862,53 @@ class PackageOffline(unittest.TestCase):
                                                Path(d, 'o.zip'), {}, ak3, repo.as_uri(), pin)
 
 
+class AnyKernelFetchTimeout(unittest.TestCase):
+    """A stalled AnyKernel3 fetch fails with a FAIL line on its own deadline and
+    also ends the processes git started (its remote helper)."""
+
+    def test_fetch_times_out_and_ends_helpers(self):
+        with tempfile.TemporaryDirectory() as d:
+            pidfile = Path(d, 'child.pid')
+            stub = Path(d, 'git')
+            stub.write_text('#!/bin/sh\ncase "$3" in fetch)\n'
+                            '  sleep 60 >/dev/null 2>&1 &\n  echo $! > "$CHILD_PIDFILE"\n'
+                            '  exec sleep 20 ;;\nesac\nexit 0\n')
+            stub.chmod(0o755)
+            env = dict(rmx_ci.GIT_ENV, PATH=d + ':/usr/bin:/bin', CHILD_PIDFILE=str(pidfile))
+            with mock.patch.object(rmx_ci, 'GIT_ENV', env), \
+                    mock.patch.object(rmx_ci, 'AK3_FETCH_TIMEOUT', 1, create=True), \
+                    mock.patch.object(rmx_ci, 'anykernel_pin',
+                                      return_value=('https://forge.example.invalid/o/AnyKernel3', 'a' * 40)), \
+                    mock.patch('builtins.print') as p:
+                start = rmx_ci.time.monotonic()
+                with self.assertRaises(SystemExit) as e:
+                    rmx_ci.cmd_anykernel(mock.Mock(stage=str(Path(d, 'stage'))))
+                took = rmx_ci.time.monotonic() - start
+            child = int(pidfile.read_text())
+
+            def state():
+                try:
+                    return Path('/proc/%d/stat' % child).read_text().rsplit(')', 1)[1].split()[0]
+                except OSError:
+                    return None
+
+            try:
+                for _ in range(50):
+                    if state() in (None, 'Z'):
+                        break
+                    rmx_ci.time.sleep(0.1)
+                alive = state() not in (None, 'Z')
+            finally:
+                try:
+                    os.kill(child, 9)
+                except OSError:
+                    pass
+        self.assertEqual(e.exception.code, 1)
+        self.assertLess(took, 15)
+        self.assertEqual(p.call_args[0][0], 'FAIL: git fetch: timed out after 1 s')
+        self.assertFalse(alive, 'helper of the timed-out git fetch is still running')
+
+
 class PromotePush(unittest.TestCase):
     """promote: one atomic push with both leases, token only in the environment,
     verified by ls-remote; a push that times out after landing still passes."""
