@@ -767,7 +767,7 @@ def outcome(stage):
     tag = cand['release']['tag']
     ex = b / 'build-execution.json'
     if not ex.exists():
-        return 'FAIL: build did not start (host inputs or config gate)'
+        return 'FAIL: build did not start (host inputs, AnyKernel3 fetch, source checks or config gate; see run log)'
     if json.loads(ex.read_text()).get('exit_code') != 0:
         return 'FAIL: build'
     if not (b / 'acceptance.json').exists():

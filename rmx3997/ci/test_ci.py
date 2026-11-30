@@ -1392,6 +1392,22 @@ class OtherChanges(unittest.TestCase):
         self.assertIn('| `rmx3997-v2` | 5.15.1 | Upstream update: BakaSU `22222222` |', readme)
         self.assertNotIn('anykernel3', text)
 
+class ReportOutcome(unittest.TestCase):
+    """The issue report names every step that can stop the run before the
+    build starts."""
+
+    def test_build_not_started(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage = Path(d)
+            (stage / 'candidate.json').write_text(json.dumps(
+                {'changed': True, 'blocked': [], 'release': {'tag': 'rmx3997-v2'}}))
+            (stage / 'config-refresh.ok').write_text('')
+            res = upstream.outcome(stage)
+        self.assertTrue(res.startswith('FAIL: build did not start ('), res)
+        for step in ('host inputs', 'AnyKernel3 fetch', 'source checks', 'config gate'):
+            self.assertIn(step, res)
+
+
 class NextTagPrevious(unittest.TestCase):
     def test_peeled_commit_of_the_last_tag(self):
         refs = {'refs/tags/rmx3997-v1': '1' * 40, 'refs/tags/rmx3997-v2': 't' * 40,
