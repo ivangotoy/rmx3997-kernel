@@ -637,8 +637,9 @@ def cmd_plan_release(a):
                 die('SUSFS_VERSION not found in include/linux/susfs.h')
             phrase += ' (%s)' % sv.group(1)
             extra = ', now SUSFS %s' % sv.group(1)
-            readme = sub_once(readme, r'SUSFS `[0-9a-f]{8}` \(v[^)`\n]+\)',
-                              'SUSFS `%s` (%s)' % (new[:8], sv.group(1)), 'README SUSFS pin')
+            readme = sub_once(readme, r'^(- BakaSU .*, SUSFS )`[0-9a-f]{8}` \(v[^)`\n]+\)$',
+                              lambda x: x.group(1) + '`%s` (%s)' % (new[:8], sv.group(1)),
+                              'README SUSFS pin')
         phrases.append(phrase)
         detail = ('; ' + r['detail']) if r.get('detail') else ''
         bullets.append('- `%s` (`%s`): `%s`..`%s`, %d upstream commit%s%s%s.' % (

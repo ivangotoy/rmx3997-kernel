@@ -1325,6 +1325,34 @@ class OtherChanges(unittest.TestCase):
         self.assertNotIn('record pins', text)
         self.assertIn('fs: hand-landed fix {1}', text.format(kernel='k', version='v', commit='c'))
 
+    def test_plan_release_updates_the_susfs_feature_line_only(self):
+        notes = 'Kernel {kernel}\n\n## Changes in this release\n\n- old\n\n## Kernel features\n'
+        row = '| `rmx3997-v1` | 5.15.1 | Upstream update: SUSFS `aaaaaaaa` (v2.4.0) |\n'
+        readme = ('# made-up kernel - Linux 5.15.1\n\n| Kernel | Linux 5.15.1, GKI |\n\n'
+                  '- BakaSU (example fork) built in, SUSFS `aaaaaaaa` (v2.4.0)\n\n'
+                  '| Release | Kernel | Change |\n| --- | --- | --- |\n' + row)
+        manifest = {'components': {'susfs': {'mode': 'subtree', 'ref': 'example', 'pin': 'b' * 40}}}
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.repo(Path(d, 'stage'))
+            stage = ws.parent
+            self.commit(ws, 'Makefile', 'VERSION = 5\nPATCHLEVEL = 15\nSUBLEVEL = 1\n', 'init')
+            self.commit(ws, 'include/linux/susfs.h', '#define SUSFS_VERSION "v2.5.0"\n', 'susfs')
+            self.commit(ws, 'README.md', readme, 'readme')
+            self.commit(ws, 'rmx3997/ci/release-notes.md', notes, 'notes')
+            prev = self.commit(ws, upstream.MANIFEST, json.dumps(manifest), 'README and release notes: rmx3997-v1')
+            cand = {'base': prev, 'changed': True, 'components': [
+                {'name': 'susfs', 'status': 'applied', 'pin': 'a' * 40, 'tip': 'b' * 40, 'count': 1}]}
+            (stage / 'candidate.json').write_text(json.dumps(cand))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'next_tag', return_value=('rmx3997-v2', prev)), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'):
+                upstream.cmd_plan_release(mock.Mock(stage=str(stage), repo_url='https://forge.example/o/r.git'))
+            new_readme = (ws / 'README.md').read_text()
+        self.assertIn('\n- BakaSU (example fork) built in, SUSFS `bbbbbbbb` (v2.5.0)\n', new_readme)
+        self.assertIn(row + '| `rmx3997-v2` | 5.15.1 | Upstream update: SUSFS `bbbbbbbb` (v2.5.0) |\n',
+                      new_readme)
+
 
     def test_plan_release_names_a_hand_landed_linux_update(self):
         notes = 'Kernel {kernel}\n\n## Changes in this release\n\n- old\n\n## Kernel features\n'
