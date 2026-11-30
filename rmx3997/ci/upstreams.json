@@ -12,7 +12,7 @@
       "mode": "security-backports",
       "url": "https://android.googlesource.com/kernel/common",
       "ref": "android13-5.15",
-      "pin": "7f10d301a2991079a8f0cdae012be88fd43f939c"
+      "pin": "44c653d7ee0b9e14bb6a839d33c92e999a5b2a5d"
     },
     "bakasu": {
       "mode": "subtree",
