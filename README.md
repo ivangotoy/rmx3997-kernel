@@ -234,7 +234,8 @@ pushed):
 - BBRv3, DroidSpaces, ZyC Clang: never applied automatically; they need a
   manual port and a pin update.
 - AnyKernel3: never applied automatically; a new upstream commit needs a
-  reviewed pin update, and the build then ships that stock tree.
+  reviewed pin update, and the build then ships that stock tree. A release of
+  the weekly job names such a pin change in its notes and History row.
 
 A component that moved upstream and could not be applied (a merge conflict, a
 file that needs a manual port, one of the manual components above, or a branch

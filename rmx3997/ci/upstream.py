@@ -551,6 +551,15 @@ def other_changes(ws, prev, base, limit=40):
     return s[:limit] + (['... %d more' % (len(s) - limit)] if len(s) > limit else [])
 
 
+def pin_at(ws, rev, name):
+    """Pin of component name in rev's upstreams.json; None when unreadable."""
+    r = git('show', '%s:%s' % (rev, MANIFEST), cwd=ws, check=False)
+    try:
+        return json.loads(r.stdout)['components'][name]['pin'] if not r.returncode else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
 def sub_once(text, pat, rep, what):
     new, n = re.subn(pat, rep, text, flags=re.M)
     if n != 1:
@@ -647,6 +656,14 @@ def cmd_plan_release(a):
                 phrases.insert(0, 'Linux %s (from %s)' % (version, old_version))
                 bullets.insert(0, '- Linux %s to %s, merged on main before this job '
                                   '(see Other changes).' % (old_version, version))
+    # The installer is stock AnyKernel3 at its pin: a pin bump landed by hand
+    # changes the ZIP, though it touches no shipped path (see other_changes).
+    ak3 = m['components'].get('anykernel3')
+    old_ak3 = pin_at(ws, prev, 'anykernel3') if prev and ak3 else None
+    if old_ak3 and old_ak3 != ak3['pin']:
+        phrases.append('AnyKernel3 `%s`' % ak3['pin'][:8])
+        bullets.append('- `anykernel3` (`%s`): `%s`..`%s`, the stock installer in the ZIP, '
+                       'updated on main before this job.' % (ak3['ref'], old_ak3[:8], ak3['pin'][:8]))
     if not bullets:
         die('no applied component to describe')
     if config_changed:

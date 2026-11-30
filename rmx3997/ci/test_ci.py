@@ -1288,6 +1288,45 @@ class OtherChanges(unittest.TestCase):
                       new_readme)
         self.assertIn('- Linux 5.15.1 to 5.15.2, merged on main before this job (see Other changes).', text)
 
+    def plan_with_anykernel(self, old_pin, new_pin):
+        notes = 'Kernel {kernel}\n\n## Changes in this release\n\n- old\n\n## Kernel features\n'
+        readme = ('# made-up kernel - Linux 5.15.1\n\n| Kernel | Linux 5.15.1, GKI |\n\n'
+                  '| Release | Kernel | Change |\n| --- | --- | --- |\n| `rmx3997-v1` | 5.15.1 | first |\n')
+        manifest = lambda ak3: json.dumps({'components': {
+            'bakasu': {'mode': 'subtree', 'ref': 'main', 'pin': '2' * 40},
+            'anykernel3': {'mode': 'report', 'ref': 'gki-2.0', 'pin': ak3}}})
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.repo(Path(d, 'stage'))
+            stage = ws.parent
+            self.commit(ws, 'Makefile', 'VERSION = 5\nPATCHLEVEL = 15\nSUBLEVEL = 1\n', 'init')
+            self.commit(ws, 'rmx3997/ci/release-notes.md', notes, 'notes')
+            self.commit(ws, 'README.md', readme, 'readme')
+            prev = self.commit(ws, upstream.MANIFEST, manifest(old_pin), 'README and release notes: rmx3997-v1')
+            if new_pin != old_pin:
+                self.commit(ws, upstream.MANIFEST, manifest(new_pin), 'upstreams: anykernel3 pin')
+            base = self.commit(ws, 'fs/x.c', 'int x;\n', 'fs: hand-landed fix')
+            cand = {'base': base, 'changed': True, 'components': [
+                {'name': 'bakasu', 'status': 'applied', 'pin': '1' * 40, 'tip': '2' * 40, 'count': 1}]}
+            (stage / 'candidate.json').write_text(json.dumps(cand))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'next_tag', return_value=('rmx3997-v2', prev)), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'):
+                upstream.cmd_plan_release(mock.Mock(stage=str(stage), repo_url='https://forge.example/o/r.git'))
+            return (ws / 'rmx3997/ci/release-notes.md').read_text(), (ws / 'README.md').read_text()
+
+    def test_plan_release_names_a_hand_landed_anykernel_pin(self):
+        text, readme = self.plan_with_anykernel('3' * 40, '4' * 40)
+        self.assertIn('| `rmx3997-v2` | 5.15.1 | Upstream update: BakaSU `22222222`, AnyKernel3 `44444444` |',
+                      readme)
+        self.assertIn('- `anykernel3` (`gki-2.0`): `33333333`..`44444444`, the stock installer in the ZIP, '
+                      'updated on main before this job.', text)
+
+    def test_plan_release_unchanged_anykernel_pin(self):
+        text, readme = self.plan_with_anykernel('3' * 40, '3' * 40)
+        self.assertIn('| `rmx3997-v2` | 5.15.1 | Upstream update: BakaSU `22222222` |', readme)
+        self.assertNotIn('anykernel3', text)
+
 class NextTagPrevious(unittest.TestCase):
     def test_peeled_commit_of_the_last_tag(self):
         refs = {'refs/tags/rmx3997-v1': '1' * 40, 'refs/tags/rmx3997-v2': 't' * 40,
