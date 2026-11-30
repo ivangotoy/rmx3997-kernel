@@ -774,12 +774,15 @@ class PackageOffline(unittest.TestCase):
         return subprocess.run(['git', *args], cwd=cwd, env=dict(rmx_ci.GIT_ENV), check=True,
                               capture_output=True, text=True).stdout.strip()
 
-    def stock_repo(self, d):
+    def stock_repo(self, d, files=None, extra=None):
         repo = Path(d, 'AnyKernel3')
         self.git('init', '-q', '-b', 'gki-2.0', str(repo))
-        for name, data in {**self.STOCK, '.github/workflows/build.yml': b'on: push\n'}.items():
+        for name, data in {**(self.STOCK if files is None else files),
+                           '.github/workflows/build.yml': b'on: push\n'}.items():
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_bytes(data)
+        if extra:
+            extra(repo)
         self.git('add', '-A', cwd=repo)
         self.git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'stock', cwd=repo)
         return repo, self.git('rev-parse', 'HEAD', cwd=repo)
@@ -859,6 +862,47 @@ class PackageOffline(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rmx_ci.load_packager().package(stage / 'out/arch/arm64/boot/Image',
                                                Path(d, 'o.zip'), {}, ak3, repo.as_uri(), pin)
+
+
+    def test_package_refusals(self):
+        def symlink(repo):
+            (repo / 'tools/link').symlink_to('busybox')
+        missing = {k: v for k, v in self.STOCK.items() if k != 'tools/ak3-core.sh'}
+        cases = {
+            'not the pinned commit': (None, None, 'b' * 40),
+            'not a regular file: tools/link': (None, symlink, None),
+            'member missing: tools/ak3-core.sh': (missing, None, None),
+            'already carries an Image': ({**self.STOCK, 'modules/Image.gz': b'x'}, None, None),
+        }
+        for want, (files, extra, other_pin) in cases.items():
+            with self.subTest(want), tempfile.TemporaryDirectory() as d:
+                repo, pin = self.stock_repo(d, files, extra)
+                stage = Path(d, 'stage')
+                with mock.patch.object(rmx_ci, 'anykernel_pin', return_value=(repo.as_uri(), pin)), \
+                        mock.patch('builtins.print'):
+                    rmx_ci.cmd_anykernel(mock.Mock(stage=str(stage)))
+                Path(d, 'Image').write_bytes(b'x')
+                with self.assertRaises(ValueError) as e:
+                    rmx_ci.load_packager().package(Path(d, 'Image'), Path(d, 'o.zip'), {},
+                                                   stage / rmx_ci.AK3_DIR, repo.as_uri(), other_pin or pin)
+                self.assertIn(want, str(e.exception))
+                self.assertFalse(Path(d, 'o.zip').exists())
+
+    def test_anykernel_refusals(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo, pin = self.stock_repo(d)
+            stage = Path(d, 'stage')
+            (stage / rmx_ci.AK3_DIR).mkdir(parents=True)
+            for url, want in ((repo.as_uri(), 'FAIL: AnyKernel3 checkout exists: '),
+                              (Path(d, 'absent').as_uri(), 'FAIL: git fetch: ')):
+                with self.subTest(want), \
+                        mock.patch.object(rmx_ci, 'anykernel_pin', return_value=(url, pin)), \
+                        mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
+                    rmx_ci.cmd_anykernel(mock.Mock(stage=str(stage)))
+                self.assertEqual(e.exception.code, 1)
+                self.assertTrue(p.call_args[0][0].startswith(want), p.call_args[0][0])
+                if want.endswith('exists: '):
+                    (stage / rmx_ci.AK3_DIR).rmdir()
 
 
 class AnyKernelFetchTimeout(unittest.TestCase):
