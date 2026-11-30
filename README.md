@@ -24,7 +24,7 @@ come from Forgejo Actions; see Releases for downloads.
 | Kernel | Linux 5.15.226, Android13-5.15 GKI KMI8 |
 | Compiler | ZyC Clang 18.0.0git (LLVM `3dea0aa8`), Full LTO, strict CFI |
 | Default TCP congestion control | `bbr3` (BBRv3 backport); upstream `bbr` still available |
-| Metamodule support | NoMount protocol 23 (metamodule versionCode 790) |
+| Metamodule support | NoMount protocol 23 (metamodule versionCode 796) |
 
 ## Features
 
@@ -63,7 +63,7 @@ zram driver.
 
 **Root and security tooling**
 
-- BakaSU (KernelSU fork) built in from the `ivangotoy/BakaSU` fork, SUSFS `c1d1da42` (v2.4.0)
+- BakaSU (KernelSU fork) built in from the `ivangotoy/BakaSU` fork, SUSFS `3bd8b451` (v2.4.0)
 - NoMount on the upstream track (maxsteeel `dev`), protocol 23
 - Baseband Guard built in
 - CFI enforced for both kernel and OEM modules, stack protector strong
@@ -307,6 +307,7 @@ current entry points.
 | `rmx3997-v14` | 5.15.226 | BakaSU from the owner's fork at `8fa29976`, nothing else changed |
 | `rmx3997-v15` | 5.15.226 | Installer is now stock AnyKernel3 as in the GKI kernels; BBRv3 from WildKernels/kernel_patches as in the GKI kernels; WildKernels unicode decomposition fix; BIC congestion control built in; DroidSpaces tracked; the GKI kernels' BakaSU/SUSFS corrections |
 | `rmx3997-v16` | 5.15.226 | MGLRU on by default, as the GKI kernels |
+| `rmx3997-v17` | 5.15.226 | Upstream update: `android13-5.15` security branch update (HID wacom fix), SUSFS v2.4.0 at `3bd8b451` (sus paths hidden from isolated processes), NoMount `87b05967` (metamodule 796) |
 
 Earlier development deliveries (baseline, networking, parity, D1, D2, E) are
 recorded in `rmx3997/delivery-provenance.json`.

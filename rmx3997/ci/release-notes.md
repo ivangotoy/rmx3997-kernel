@@ -4,8 +4,10 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 
 ## Changes in this release
 
-- MGLRU (multi-generational LRU page reclaim) is now on by default (`CONFIG_LRU_GEN_ENABLED=y`), as in the GKI kernels. It was already built in; only its default changed, and it can still be switched at runtime through `/sys/kernel/mm/lru_gen/enabled`.
-- Nothing else changed: the kernel is built from the same sources as `rmx3997-v15`.
+- `aosp-security` (`android13-5.15`): `7f10d301`..`44c653d7`. One new fix: HID wacom reads the shared touch input under RCU (`rcu_dereference()`). The other eight commits in the range are already in this kernel through the 5.15.226 LTS merge.
+- `susfs` (`gki-android13-5.15`): `c1d1da42`..`3bd8b451`, still SUSFS v2.4.0. The sus_path uid filter no longer lets isolated processes through, so sus paths are now hidden from them too. The KernelSU patch update only follows upstream KernelSU code and changes nothing in BakaSU.
+- `nomount` (`dev`): `c803cbf0`..`87b05967`, 6 upstream commits, NoMount protocol 23 (metamodule versionCode 796). The kernel change: a redirected file opened read-only reuses the cached backing file only while the backing file still exists. The other five commits change the metamodule only.
+- Nothing else changed in the kernel since `rmx3997-v16`.
 
 ## Kernel features
 
@@ -14,7 +16,7 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 | Base | Linux {version}, Android13-5.15 GKI, KMI 8: AOSP `android13-5.15-lts` plus the `android13-5.15` security fixes (November 2026 bulletin) |
 | Compiler | ZyC Clang 18, Full LTO |
 | Root | BakaSU (KernelSU fork, from the `ivangotoy/BakaSU` fork), SUSFS |
-| Module mounting | NoMount, protocol 23 (metamodule versionCode 790) |
+| Module mounting | NoMount, protocol 23 (metamodule versionCode 796) |
 | Security | Clang CFI for the kernel and OEM modules, strong stack protector, Baseband Guard |
 | OEM compatibility | Stock vendor modules load unchanged: OEM security guard, sched_assist, binder strategy, F2FS appboost and compression, ZRAM and HybridSwap |
 | TCP congestion control | BBRv3 (`bbr3`, default) with per-socket context ownership, BBR, BIC, CUBIC, Westwood, HTCP |
