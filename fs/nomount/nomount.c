@@ -932,10 +932,10 @@ static int nm_mmap(struct file *file, struct vm_area_struct *vma)
     int err;
 
     if (!real) {
-        /* Direct read path (nm_open): map the backing file opened read-only. */
+        /* Direct read path (nm_open): map the backing file opened with the caller's flags. */
         struct nm_inode_info *info = READ_ONCE(file_inode(file)->i_private);
         if (!info || !info->r_path.dentry) return -ENODEV;
-        tmp = dentry_open(&info->r_path, O_RDONLY, file->f_cred);
+        tmp = dentry_open(&info->r_path, (file->f_flags & ~(O_CREAT | O_EXCL | O_NOCTTY)), file->f_cred);
         if (IS_ERR(tmp)) return PTR_ERR(tmp);
         real = tmp;
     }
