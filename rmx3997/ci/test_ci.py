@@ -553,6 +553,23 @@ class ReleaseLeftoverMessages(unittest.TestCase):
         self.assertIn('made-up reason', text)
         self.assertEqual([r[0] for r in server.requests], ['GET', 'POST'])
 
+    def test_refusal_reason_is_text(self):
+        # The server's answer appears as text, not as a Python bytes repr.
+        for code in (409, 422):
+            server = FakeForgejo()
+            real = server.urlopen
+
+            def urlopen(req, timeout, code=code):
+                if req.get_method() == 'POST' and req.full_url == FakeForgejo.BASE + '/releases':
+                    raise urllib.error.HTTPError(req.full_url, code, 'x', {}, io.BytesIO(
+                        '{"message":"made-up reason é"}'.encode()))
+                return real(req, timeout)
+
+            server.urlopen = urlopen
+            text = self.check(server, 'returned HTTP %d' % code)
+            self.assertIn('{"message":"made-up reason é"}', text)
+            self.assertNotIn("b'", text)
+
     def test_failure_after_draft_creation_names_the_draft(self):
         server = FakeForgejo(fail=lambda m, url: m == 'POST' and '/assets?name=' in url)
         self.check(server, 'release rmx3997-v99 (id 5) is left on the server as an unpublished draft')
