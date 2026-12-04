@@ -10,6 +10,7 @@ import io
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -1369,6 +1370,63 @@ class OtherChanges(unittest.TestCase):
         self.assertIn('\n- BakaSU (example fork) built in, SUSFS `bbbbbbbb` (v2.5.0)\n', new_readme)
         self.assertIn(row + '| `rmx3997-v2` | 5.15.1 | Upstream update: SUSFS `bbbbbbbb` (v2.5.0) |\n',
                       new_readme)
+
+    DOCS = CI.parents[1] / 'README.md'
+
+    @unittest.skipUnless(DOCS.exists(), 'README.md not in this tree')
+    def test_plan_release_twice_on_the_tracked_docs(self):
+        # Two weekly releases in a row over the README and release notes of this
+        # tree, every automatically applied component moving in both: each row
+        # plan-release rewrites must still match exactly once in round two, when
+        # the History row of round one carries the same phrases.
+        readme = self.DOCS.read_text()
+        last = int(re.findall(r'^\| `rmx3997-v(\d+)` \|', readme, re.M)[-1])
+        manifest = json.loads((CI / 'upstreams.json').read_text())
+        auto = [n for n, c in manifest['components'].items()
+                if c['mode'] in ('lts-merge', 'security-backports', 'subtree')]
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.repo(Path(d, 'stage'))
+            stage = ws.parent
+            self.commit(ws, 'README.md', readme, 'readme')
+            self.commit(ws, 'rmx3997/ci/release-notes.md', (CI / 'release-notes.md').read_text(), 'notes')
+            prev = self.commit(ws, upstream.MANIFEST, json.dumps(manifest), 'README and release notes')
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            for rnd in (1, 2):
+                sub = '90%d' % rnd
+                old = {n: manifest['components'][n]['pin'] for n in auto}
+                for n in auto:
+                    manifest['components'][n]['pin'] = str(rnd) * 40
+                self.commit(ws, 'Makefile', 'VERSION = 5\nPATCHLEVEL = 15\nSUBLEVEL = %s\n' % sub, 'merge')
+                self.commit(ws, 'include/linux/susfs.h', '#define SUSFS_VERSION "v9.%d.0"\n' % rnd, 'susfs')
+                self.commit(ws, 'fs/nomount/nomount.h', '#define NOMOUNT_BASE_VERSION "9%d"\n' % rnd, 'nm')
+                base = self.commit(ws, upstream.MANIFEST, json.dumps(manifest), 'upstream: record pins')
+                rows = [{'name': n, 'status': 'applied', 'pin': old[n], 'tip': str(rnd) * 40, 'count': 2,
+                         'detail': manifest['components'][n].get('note')} for n in auto]
+                for r in rows:
+                    if r['name'] == 'aosp-lts':
+                        r['version'] = '5.15.' + sub
+                    if r['name'] == 'aosp-security':
+                        r['detail'] = '1 applied, 1 already present'
+                (stage / 'candidate.json').write_text(json.dumps({'base': base, 'changed': True,
+                                                                  'components': rows}))
+                tag = 'rmx3997-v%d' % (last + rnd)
+                with mock.patch.object(upstream, 'next_tag', return_value=(tag, prev)), \
+                        mock.patch.object(upstream, 'IDENT', self.ID), \
+                        mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'), \
+                        mock.patch.object(upstream, 'metamodule_code', return_value=900 + rnd):
+                    upstream.cmd_plan_release(mock.Mock(stage=str(stage), repo_url='https://forge.example/o/r.git'))
+                prev = upstream.out('rev-parse', 'HEAD', cwd=ws)
+            new_readme = (ws / 'README.md').read_text()
+            notes = (ws / 'rmx3997/ci/release-notes.md').read_text()
+        self.assertIn(' kernel - Linux 5.15.902\n', new_readme)
+        self.assertIn('| Kernel | Linux 5.15.902, ', new_readme)
+        self.assertIn(', SUSFS `22222222` (v9.2.0)\n', new_readme)
+        self.assertIn(', protocol 92\n', new_readme)
+        self.assertIn('| Metamodule support | NoMount protocol 92 (metamodule versionCode 902) |', new_readme)
+        self.assertIn('| Module mounting | NoMount, protocol 92 (metamodule versionCode 902) |', notes)
+        for rnd in (1, 2):
+            self.assertIn('| `rmx3997-v%d` | 5.15.90%d | Upstream update: ' % (last + rnd, rnd), new_readme)
+        notes.format(kernel='k', version='v', commit='c')
 
 
     def test_plan_release_names_a_hand_landed_linux_update(self):
