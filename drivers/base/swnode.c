@@ -18,8 +18,6 @@ struct swnode {
 	struct fwnode_handle fwnode;
 	const struct software_node *node;
 	int id;
-	/* Device the managed node's lifetime is tied to. */
-	struct device *owner;
 
 	/* hierarchy */
 	struct ida child_ids;
@@ -28,7 +26,22 @@ struct swnode {
 	struct swnode *parent;
 
 	unsigned int allocated:1;
+	unsigned int managed:1;	/* unused, stock layout */
 };
+
+/*
+ * The device a managed node's lifetime is tied to lives behind struct swnode
+ * in the same allocation (swnode_register()), so struct swnode keeps the
+ * stock layout.
+ */
+struct swnode_ext {
+	struct device *owner;
+};
+
+static inline struct swnode_ext *swnode_ext(struct swnode *swnode)
+{
+	return (struct swnode_ext *)(swnode + 1);
+}
 
 static DEFINE_IDA(swnode_root_ids);
 static struct kset *swnode_kset;
@@ -782,7 +795,7 @@ swnode_register(const struct software_node *node, struct swnode *parent,
 	struct swnode *swnode;
 	int ret;
 
-	swnode = kzalloc(sizeof(*swnode), GFP_KERNEL);
+	swnode = kzalloc(sizeof(*swnode) + sizeof(struct swnode_ext), GFP_KERNEL);
 	if (!swnode)
 		return ERR_PTR(-ENOMEM);
 
@@ -1117,7 +1130,7 @@ int device_create_managed_software_node(struct device *dev,
 	if (IS_ERR(fwnode))
 		return PTR_ERR(fwnode);
 
-	to_swnode(fwnode)->owner = dev;
+	swnode_ext(to_swnode(fwnode))->owner = dev;
 	set_secondary_fwnode(dev, fwnode);
 
 	if (device_is_registered(dev))
@@ -1161,7 +1174,7 @@ void software_node_notify_remove(struct device *dev)
 	sysfs_remove_link(&dev->kobj, "software_node");
 	kobject_put(&swnode->kobj);
 
-	if (swnode->owner == dev) {
+	if (swnode_ext(swnode)->owner == dev) {
 		set_secondary_fwnode(dev, NULL);
 		kobject_put(&swnode->kobj);
 	}
