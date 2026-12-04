@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from unittest import mock
 import zipfile
@@ -633,6 +634,74 @@ class GitHubCopyNeedsPublishedRelease(unittest.TestCase):
 
     def test_hidden_draft(self):
         self.assertIn('Forgejo release lookup returned HTTP 404', self.copy((404, b'')))
+
+
+class GitHubCopyRecovery(unittest.TestCase):
+    """github-release against in-memory Forgejo and GitHub: a GitHub release that
+    lacks the checksum gets only that file; a complete copy changes nothing."""
+    TAG, COMMIT, ZIP = 'rmx3997-v99', 'c' * 40, 'RMX3997-kernel-5.15.0-v99.zip'
+    F = 'https://forge.example.invalid/api/v1/repos/o/r'
+    G = 'https://api.github.com/repos/o/r'
+
+    def run_copy(self, have):
+        data = {self.ZIP: b'made-up zip'}
+        data[self.ZIP + '.sha256'] = ('%s  %s\n' % (hashlib.sha256(data[self.ZIP]).hexdigest(),
+                                                    self.ZIP)).encode()
+        dl = lambda host, n: 'https://%s.example.invalid/dl/%s' % (host, n)
+        gh_assets = {n: {'name': n, 'size': len(data[n]), 'state': 'uploaded',
+                         'browser_download_url': dl('gh', n)} for n in have}
+        rel = lambda: {'id': 7, 'draft': False, 'tag_name': self.TAG, 'assets': list(gh_assets.values()),
+                       'upload_url': 'https://uploads.github.com/repos/o/r/releases/7/assets{?name,label}'}
+        writes = []
+
+        def fetch(url):
+            js = lambda x: (200, json.dumps(x).encode())
+            if url == self.F + '/releases/tags/' + self.TAG:
+                return js({'draft': False, 'tag_name': self.TAG, 'assets': [
+                    {'name': n, 'size': len(d), 'browser_download_url': dl('forge', n)} for n, d in data.items()]})
+            if url == self.F + '/releases/latest':
+                return js({'tag_name': self.TAG})
+            if url == self.F + '/tags/' + self.TAG:
+                return js({'commit': {'sha': self.COMMIT}})
+            for host in ('forge', 'gh'):
+                for n in data:
+                    if url == dl(host, n):
+                        return 200, data[n]
+            raise AssertionError(url)
+
+        def gh(method, url, token, payload=None, raw=None, ctype=None):
+            js = lambda x, st=200: (st, json.dumps(x).encode())
+            if method == 'GET' and url == self.G + '/git/ref/tags/' + self.TAG:
+                return js({'ref': 'refs/tags/' + self.TAG, 'object': {'type': 'commit', 'sha': self.COMMIT}})
+            if method == 'GET' and url.startswith(self.G + '/releases?per_page=100'):
+                return js([rel()])
+            if method == 'GET' and url == self.G + '/releases/7':
+                return js(rel())
+            if method == 'POST' and url.startswith('https://uploads.github.com/repos/o/r/releases/7/assets?name='):
+                n = urllib.parse.unquote(url.rsplit('=', 1)[1])
+                writes.append(n)
+                gh_assets[n] = {'name': n, 'size': len(raw), 'state': 'uploaded',
+                                'browser_download_url': dl('gh', n)}
+                return js(gh_assets[n], 201)
+            raise AssertionError((method, url))
+
+        a = mock.Mock(forgejo_api='https://forge.example.invalid/api/v1', repo='o/r', github_repo='o/r',
+                      tag=self.TAG, wait_tag=0, dry_run=False)
+        with mock.patch.object(rmx_ci, 'fetch', fetch), mock.patch.object(rmx_ci, 'gh', gh), \
+                mock.patch.dict('os.environ', {'GH_RELEASE_TOKEN': 'made-up-token'}), \
+                mock.patch('builtins.print') as p:
+            rmx_ci.cmd_github_release(a)
+        return writes, p.call_args[0][0]
+
+    def test_missing_checksum_is_uploaded(self):
+        writes, text = self.run_copy([self.ZIP])
+        self.assertEqual(writes, [self.ZIP + '.sha256'])
+        self.assertIn('2 assets byte-equal to Forgejo, uploaded: %s.sha256' % self.ZIP, text)
+
+    def test_complete_copy_changes_nothing(self):
+        writes, text = self.run_copy([self.ZIP, self.ZIP + '.sha256'])
+        self.assertEqual(writes, [])
+        self.assertIn('uploaded: none', text)
 
 
 class UpstreamApiRetry(unittest.TestCase):
