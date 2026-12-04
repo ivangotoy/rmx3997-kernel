@@ -562,12 +562,12 @@ class ReleaseLeftoverMessages(unittest.TestCase):
             def urlopen(req, timeout, code=code):
                 if req.get_method() == 'POST' and req.full_url == FakeForgejo.BASE + '/releases':
                     raise urllib.error.HTTPError(req.full_url, code, 'x', {}, io.BytesIO(
-                        '{"message":"made-up reason é"}'.encode()))
+                        '{"message":"made-up reason \u00e9"}'.encode()))
                 return real(req, timeout)
 
             server.urlopen = urlopen
             text = self.check(server, 'returned HTTP %d' % code)
-            self.assertIn('{"message":"made-up reason é"}', text)
+            self.assertIn('{"message":"made-up reason \u00e9"}', text)
             self.assertNotIn("b'", text)
 
     def test_failure_after_draft_creation_names_the_draft(self):
