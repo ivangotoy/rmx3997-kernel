@@ -161,7 +161,6 @@ struct qca_data {
 	struct delayed_work ctrl_memdump_timeout;
 	struct qca_memdump_data *qca_memdump;
 	unsigned long flags;
-	struct dentry *debugfs_ibs_dir;
 	struct completion drop_ev_comp;
 	wait_queue_head_t suspend_wait_q;
 	enum qca_memdump_states memdump_state;
@@ -184,6 +183,19 @@ struct qca_data {
 	u64 votes_on;
 	u64 votes_off;
 };
+
+/*
+ * The debugfs "ibs" directory lives behind struct qca_data in the same
+ * allocation (qca_open()), so struct qca_data keeps the stock layout.
+ */
+struct qca_data_ext {
+	struct dentry *debugfs_ibs_dir;
+};
+
+static inline struct qca_data_ext *qca_data_ext(struct qca_data *qca)
+{
+	return (struct qca_data_ext *)(qca + 1);
+}
 
 enum qca_speed_type {
 	QCA_INIT_SPEED = 1,
@@ -567,7 +579,7 @@ static int qca_open(struct hci_uart *hu)
 	if (!hci_uart_has_flow_control(hu))
 		return -EOPNOTSUPP;
 
-	qca = kzalloc(sizeof(struct qca_data), GFP_KERNEL);
+	qca = kzalloc(sizeof(struct qca_data) + sizeof(struct qca_data_ext), GFP_KERNEL);
 	if (!qca)
 		return -ENOMEM;
 
@@ -649,7 +661,7 @@ static void qca_debugfs_init(struct hci_dev *hdev)
 		return;
 
 	ibs_dir = debugfs_create_dir("ibs", hdev->debugfs);
-	qca->debugfs_ibs_dir = ibs_dir;
+	qca_data_ext(qca)->debugfs_ibs_dir = ibs_dir;
 
 	/* read only */
 	mode = 0444;
@@ -719,8 +731,8 @@ static int qca_close(struct hci_uart *hu)
 
 	hu->priv = NULL;
 
-	debugfs_remove_recursive(qca->debugfs_ibs_dir);
-	qca->debugfs_ibs_dir = NULL;
+	debugfs_remove_recursive(qca_data_ext(qca)->debugfs_ibs_dir);
+	qca_data_ext(qca)->debugfs_ibs_dir = NULL;
 
 	kfree(qca);
 
