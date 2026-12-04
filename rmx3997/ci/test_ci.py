@@ -1009,6 +1009,78 @@ class AnyKernelFetchTimeout(unittest.TestCase):
         killed.assert_called_once_with(seen[1])
 
 
+class AnyKernelFetchRealGit(unittest.TestCase):
+    """The AnyKernel3 fetch with real git against a 127.0.0.1 server that accepts
+    the connection and never answers: the step ends with a FAIL line on its
+    deadline and no git process or remote helper of it stays behind."""
+    TAG = 'RMX_TEST_REAL_GIT_STALL'
+
+    def leftovers(self, tag):
+        found = []
+        for p in Path('/proc').iterdir():
+            try:
+                if p.name.isdigit() and tag.encode() in (p / 'environ').read_bytes().split(b'\0'):
+                    stat = (p / 'stat').read_text().rsplit(')', 1)[1].split()[0]
+                    if stat != 'Z':
+                        found.append(int(p.name))
+            except OSError:
+                continue
+        return found
+
+    @unittest.skipUnless(Path(subprocess.run(['git', '--exec-path'], capture_output=True, text=True)
+                              .stdout.strip(), 'git-remote-http').exists(), 'git has no http helper')
+    def test_stalled_server(self):
+        import socket
+        import threading
+        srv = socket.socket()
+        srv.bind(('127.0.0.1', 0))
+        srv.listen(8)
+        held, tag = [], '%s=%s' % (self.TAG, os.urandom(6).hex())
+
+        def accept():
+            while True:
+                try:
+                    held.append(srv.accept()[0])
+                except OSError:
+                    return
+
+        threading.Thread(target=accept, daemon=True).start()
+        env = {k: v for k, v in rmx_ci.GIT_ENV.items() if 'proxy' not in k.lower()}
+        env[self.TAG] = tag.split('=', 1)[1]
+        real_run = subprocess.run
+
+        def run(argv, **kw):
+            kw['timeout'] = min(kw.get('timeout') or 3, 3)
+            return real_run(argv, **kw)
+
+        url = 'http://127.0.0.1:%d/o/AnyKernel3' % srv.getsockname()[1]
+        try:
+            with tempfile.TemporaryDirectory() as d, \
+                    mock.patch.object(rmx_ci, 'GIT_ENV', env), \
+                    mock.patch.object(rmx_ci.subprocess, 'run', run), \
+                    mock.patch.object(rmx_ci, 'anykernel_pin', return_value=(url, 'a' * 40)), \
+                    mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
+                rmx_ci.cmd_anykernel(mock.Mock(stage=str(Path(d, 'stage'))))
+            for _ in range(50):
+                left = self.leftovers(tag)
+                if not left:
+                    break
+                rmx_ci.time.sleep(0.1)
+        finally:
+            for pid in self.leftovers(tag):
+                try:
+                    os.kill(pid, 9)
+                except OSError:
+                    pass
+            srv.close()
+            for c in held:
+                c.close()
+        self.assertEqual(e.exception.code, 1)
+        self.assertTrue(p.call_args[0][0].startswith('FAIL: git fetch: timed out after '), p.call_args[0][0])
+        self.assertTrue(held, 'git never connected to the made-up server')
+        self.assertEqual(left, [], 'git processes of the timed-out fetch are still running')
+
+
 class PromotePush(unittest.TestCase):
     """promote: one atomic push with both leases, token only in the environment,
     verified by ls-remote; a push that times out after landing still passes."""
