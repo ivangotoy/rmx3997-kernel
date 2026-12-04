@@ -746,6 +746,7 @@ class CheckLookupFailure(unittest.TestCase):
     def test_rate_limited_release_lookup(self):
         manifest = {'components': {'zyc-clang': {'mode': 'release', 'github': 'o/clang', 'pin': 'v1'}}}
         err = urllib.error.HTTPError('u', 403, 'rate limit exceeded', {}, io.BytesIO(b''))
+        self.addCleanup(err.close)
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(upstream, 'load', return_value=manifest), \
                 mock.patch.object(upstream, 'latest_release', side_effect=err), \
