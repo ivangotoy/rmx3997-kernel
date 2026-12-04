@@ -831,7 +831,11 @@ GH_API = 'https://api.github.com'
 
 
 def fetch(url):
-    """Anonymous GET (redirects followed); no credential can leave the host."""
+    """Anonymous GET (redirects followed); no credential can leave the host.
+    Download URLs come from API answers: only http(s) is fetched, so a file:
+    or data: URL can neither read a local file nor end in a traceback."""
+    if urllib.parse.urlsplit(url).scheme not in ('https', 'http'):
+        die('download URL from the release API is not http(s)')
     return open_url(urllib.request.Request(url, headers={'User-Agent': 'rmx3997-ci'}))
 
 

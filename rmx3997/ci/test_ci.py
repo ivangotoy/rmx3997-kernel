@@ -448,6 +448,23 @@ class GitHubCallsRetry(unittest.TestCase):
         self.assertEqual(res, ((200, b'zip'), 2))
 
 
+class FetchSchemes(unittest.TestCase):
+    """fetch() downloads only http(s) URLs; any other scheme in an API answer is
+    a FAIL line before anything is read."""
+
+    def test_non_http_url_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            local = Path(d, 'made-up.txt')
+            local.write_text('local')
+            for url in (local.as_uri(), 'data:text/plain,made-up'):
+                with mock.patch.object(rmx_ci.urllib.request, 'urlopen',
+                                       side_effect=AssertionError('opened')), \
+                        mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
+                    rmx_ci.fetch(url)
+                self.assertEqual(e.exception.code, 1)
+                self.assertEqual(p.call_args[0][0], 'FAIL: download URL from the release API is not http(s)')
+
+
 class FakeForgejo:
     """Forgejo release API and download route for cmd_release, in memory."""
     API = 'https://forge.example/api/v1'
