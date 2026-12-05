@@ -309,7 +309,7 @@ current entry points.
 | `rmx3997-v16` | 5.15.226 | MGLRU on by default, as the GKI kernels |
 | `rmx3997-v17` | 5.15.226 | Upstream update: `android13-5.15` security branch update (HID wacom fix), SUSFS v2.4.0 at `3bd8b451` (sus paths hidden from isolated processes), NoMount `87b05967` (metamodule 796) |
 | `rmx3997-v18` | 5.15.227 | Upstream update: Linux 5.15.227 (from 5.15.226), `android13-5.15` security fixes now carried by the LTS (fuse-bpf, vmscan), BakaSU `6cf01894`, SUSFS v2.4.0 at `2010e4ba` (exact SELinux type matching), NoMount `588906ee` (metamodule 810), stock struct layouts kept, config refresh |
-| `rmx3997-v19` | 5.15.227 | Upstream update: SUSFS v2.4.0 at `b6cd638a` (KernelSU and SUSFS symbols removed from the kernel symbol table at build time instead of filtered from `/proc/kallsyms`), DroidSpaces reviewed at `7a270f00` |
+| `rmx3997-v19` | 5.15.227 | Upstream update: BakaSU `182472c8`, SUSFS v2.4.0 at `b6cd638a` (KernelSU and SUSFS symbols removed from the kernel symbol table at build time instead of filtered from `/proc/kallsyms`), DroidSpaces reviewed at `7a270f00` |
 
 Earlier development deliveries (baseline, networking, parity, D1, D2, E) are
 recorded in `rmx3997/delivery-provenance.json`.
