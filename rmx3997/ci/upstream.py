@@ -379,7 +379,12 @@ def cmd_candidate(a):
                 done += 1
             if res.get('status'):
                 continue
-            res['detail'] = '%d applied, %d already present' % (done, skipped)
+            # The range's commits that the LTS branch already has are not
+            # picked; name them, so the counts add up to the range.
+            in_lts = int(out('-C', str(cdir), 'rev-list', '--count', '--no-merges',
+                             '%s..%s' % (c['pin'], tip))) - len(todo)
+            res['detail'] = '%d applied, %d already present, %d carried by the LTS branch' % (
+                done, skipped, in_lts)
         else:
             st, detail = apply_subtree(ws, cdir, c, c['pin'], tip)
             if st == 'applied' and name == 'bakasu':

@@ -822,6 +822,61 @@ class VerifyComponentLine(unittest.TestCase):
         self.assertEqual(lines[-1], 'FAIL: 1 vendored files differ from their pins')
 
 
+class CandidateSecurityCounts(unittest.TestCase):
+    """candidate on local repositories: security-branch commits that the LTS
+    branch already carries are named in the detail, so the published counts
+    add up to the upstream range."""
+    ID = ['-c', 'user.name=Made Up', '-c', 'user.email=made-up@example.invalid']
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(['git', *a], cwd=cwd, env=upstream.GIT_ENV, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, repo, name, text):
+        Path(repo, name).parent.mkdir(parents=True, exist_ok=True)
+        Path(repo, name).write_text(text)
+        self.git('add', name, cwd=repo)
+        self.git(*self.ID, 'commit', '-q', '-m', 'made-up ' + name, cwd=repo)
+        return self.git('rev-parse', 'HEAD', cwd=repo)
+
+    def test_lts_carried_commits_are_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            aosp, rmx = d / 'aosp', d / 'rmx'
+            self.git('init', '-q', '-b', 'sec', str(aosp))
+            base = self.commit(aosp, 'base.c', 'base\n')
+            self.commit(aosp, 'in-lts.c', 'picked by the LTS\n')
+            self.git('branch', 'lts', cwd=aosp)
+            tip = self.commit(aosp, 'new.c', 'security only\n')
+            self.git('checkout', '-q', 'lts', cwd=aosp)
+            lts = self.commit(aosp, 'lts.c', 'lts only\n')
+            manifest = {'components': {
+                'aosp-lts': {'mode': 'lts-merge', 'url': 'u', 'ref': 'lts', 'pin': lts, 'snapshot': lts},
+                'aosp-security': {'mode': 'security-backports', 'url': 'u', 'ref': 'sec', 'pin': base}}}
+            self.git('init', '-q', '-b', 'main', str(rmx))
+            main = self.commit(rmx, upstream.MANIFEST, json.dumps(manifest))
+            caches = {}
+            for name, src in (('aosp', aosp), ('rmx', rmx)):
+                caches[name] = d / (name + '.git')
+                self.git('clone', '-q', '--bare', str(src), str(caches[name]))
+            stage = d / 'stage'
+            stage.mkdir()
+            (stage / 'check.json').write_text(json.dumps([
+                {'name': 'aosp-lts', 'pin': lts, 'tip': lts, 'new': False},
+                {'name': 'aosp-security', 'pin': base, 'tip': tip, 'new': True}]))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.object(upstream, 'cache', lambda name, *a: caches[name]), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'):
+                upstream.cmd_candidate(mock.Mock(stage=str(stage), repo_url='made-up', expect_main=main))
+            row = {r['name']: r for r in json.loads((stage / 'candidate.json').read_text())['components']}
+            self.assertTrue((stage / 'src/new.c').is_file())
+        sec = row['aosp-security']
+        self.assertEqual((sec['status'], sec['count']), ('applied', 2))
+        self.assertEqual(sec['detail'], '1 applied, 0 already present, 1 carried by the LTS branch')
+
+
 class LatestReleaseLookup(unittest.TestCase):
     """The GitHub releases/latest lookup (zyc-clang, check and fresh) repeats a
     transient failure; a rate limit fails at once with a FAIL line."""
