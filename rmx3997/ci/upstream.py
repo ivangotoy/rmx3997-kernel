@@ -178,8 +178,11 @@ def cmd_check(a):
     stage = Path(a.stage)
     stage.mkdir(parents=True, exist_ok=True)
     (stage / 'check.json').write_text(json.dumps(rows, indent=2) + '\n')
-    auto = sum(r['new'] and m['components'][r['name']]['mode'] not in ('report', 'release') for r in rows)
-    print('updates: %d (%d auto-applicable)' % (updates, auto))
+    # check sees only the live heads: a conflict or a change under manual_paths
+    # shows first in the candidate step, so these counts go by mode alone.
+    report = sum(r['new'] and m['components'][r['name']]['mode'] in ('report', 'release') for r in rows)
+    print('updates: %d (%d to apply in the candidate step, %d report-only; conflicts and '
+          'manual-port files show only there)' % (updates, updates - report, report))
     env = os.environ.get('FORGEJO_ENV') or os.environ.get('GITHUB_ENV')
     if env:
         with open(env, 'a') as f:

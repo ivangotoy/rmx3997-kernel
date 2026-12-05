@@ -756,6 +756,33 @@ class CheckLookupFailure(unittest.TestCase):
         self.assertIn('FAIL: zyc-clang lookup: HTTP Error 403: rate limit exceeded', p.call_args[0][0])
 
 
+class CheckUpdateCounts(unittest.TestCase):
+    """check sees only live heads, so its summary does not call a moved component
+    auto-applicable: a manual_paths change or a conflict shows in candidate."""
+
+    def test_summary_counts_by_mode(self):
+        manifest = {'components': {
+            'made-up-sub': {'mode': 'subtree', 'url': 'https://git.example.invalid/o/s.git', 'ref': 'main',
+                            'pin': 'a' * 40, 'manual_paths': ['patches/']},
+            'made-up-report': {'mode': 'report', 'url': 'https://git.example.invalid/o/r.git', 'ref': 'main',
+                               'pin': 'a' * 40},
+            'made-up-current': {'mode': 'subtree', 'url': 'https://git.example.invalid/o/c.git', 'ref': 'main',
+                                'pin': 'c' * 40}}}
+        heads = {'https://git.example.invalid/o/s.git': 'b' * 40, 'https://git.example.invalid/o/r.git': 'b' * 40,
+                 'https://git.example.invalid/o/c.git': 'c' * 40}
+        env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(upstream, 'load', return_value=manifest), \
+                mock.patch.object(upstream, 'remote_head', lambda url, ref: heads[url]), \
+                mock.patch.dict('os.environ', env, clear=True), \
+                mock.patch('builtins.print') as p:
+            upstream.cmd_check(mock.Mock(stage=d))
+        text = p.call_args[0][0]
+        self.assertNotIn('auto-applicable', text)
+        self.assertTrue(text.startswith('updates: 2 (1 to apply in the candidate step, 1 report-only; '), text)
+        self.assertIn('manual-port files show only there', text)
+
+
 class LatestReleaseLookup(unittest.TestCase):
     """The GitHub releases/latest lookup (zyc-clang, check and fresh) repeats a
     transient failure; a rate limit fails at once with a FAIL line."""
