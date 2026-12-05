@@ -176,4 +176,4 @@ jobs:
 
       - name: Remove build tree
         if: success()
-        run: rm -rf "$STAGE/b/out" "$STAGE/b/work" "$STAGE/b/tmp" "$STAGE/cfg" "$STAGE/src"
+        run: rm -rf "$STAGE/b/out" "$STAGE/b/work" "$STAGE/b/tmp" "$STAGE/b/pycache" "$STAGE/cfg" "$STAGE/src"

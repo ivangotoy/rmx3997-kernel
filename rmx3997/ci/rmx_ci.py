@@ -630,7 +630,7 @@ def cmd_package(a):
 # logs, dist/ and the json records stay.
 STAGE_NAME = re.compile(r'(run|upstream)-[0-9]+-[0-9]+')
 STAGE_TREES = {'run': ('out', 'work', 'tmp', 'pycache'),
-               'upstream': ('b/out', 'b/work', 'b/tmp', 'cfg', 'src')}
+               'upstream': ('b/out', 'b/work', 'b/tmp', 'b/pycache', 'cfg', 'src')}
 
 
 def prune_stage(stage, kind):

@@ -1460,7 +1460,7 @@ class PruneStages(unittest.TestCase):
             run_old = self.make(root, 'run-5-1', ['out', 'work', 'tmp', 'pycache', 'dist'], 10)
             (run_old / 'build.log').write_text('log')
             (run_old / 'acceptance.json').write_text('{}')
-            up_old = self.make(root, 'upstream-6-2', ['b/out', 'b/work', 'b/tmp', 'b/dist', 'cfg', 'src'], 10)
+            up_old = self.make(root, 'upstream-6-2', ['b/out', 'b/work', 'b/tmp', 'b/pycache', 'b/dist', 'cfg', 'src'], 10)
             (up_old / 'candidate.json').write_text('{}')
             for st in (run_old, up_old):
                 os.utime(st, (upstream.time.time() - 10 * 86400,) * 2)
@@ -1482,8 +1482,25 @@ class PruneStages(unittest.TestCase):
             self.assertTrue((cache / 'aosp.git/f').is_file())
             self.assertTrue((outside / 'keepme/f').is_file())
             self.assertIn('pruned run-5-1: out work tmp pycache', text)
-            self.assertIn('pruned upstream-6-2: b/out b/work b/tmp cfg src', text)
+            self.assertIn('pruned upstream-6-2: b/out b/work b/tmp b/pycache cfg src', text)
             self.assertIn('2 stage(s) older than 7 days pruned', text)
+
+    WORKFLOWS = {'run': CI.parents[1] / '.forgejo/workflows/build-rmx3997.yml',
+                 'upstream': CI.parents[1] / '.forgejo/workflows/upstream-rmx3997.yml'}
+
+    @unittest.skipUnless(WORKFLOWS['run'].exists(), 'workflows not in this tree')
+    def test_trees_match_the_remove_steps(self):
+        # build.sh writes out/, tmp/ and pycache/ (PYTHONPYCACHEPREFIX) into the
+        # stage it builds in, the AnyKernel3 fetch writes work/; the workflows'
+        # "Remove build tree" step and prune-stages remove exactly those.
+        for kind, path in self.WORKFLOWS.items():
+            text = path.read_text()
+            step = text[text.index('- name: Remove build tree'):]
+            removed = tuple(re.findall(r'"\$STAGE/([^"]+)"', step.split('run: ', 1)[1].splitlines()[0]))
+            self.assertEqual(removed, rmx_ci.STAGE_TREES[kind], kind)
+            build = 'b/' if kind == 'upstream' else ''
+            for tree in ('out', 'work', 'tmp', 'pycache'):
+                self.assertIn(build + tree, removed, kind)
 
     def test_error_is_a_warning(self):
         with tempfile.TemporaryDirectory() as d:
