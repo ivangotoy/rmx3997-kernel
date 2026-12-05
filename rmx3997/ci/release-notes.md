@@ -4,13 +4,9 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 
 ## Changes in this release
 
-- Linux 5.15.227 (from 5.15.226): `aosp-lts` (`android13-5.15-lts`) `52f96c99`..`f8168587`. Two of its fixes add a member to a struct of the stock kernel (software node owner, hci_qca debugfs directory); both are kept with the stock struct layout, the new data lives behind the struct in the same allocation. The SUSFS kstat hook in `vfs_statx()` now runs after the upstream `vfs_getattr()` error check.
-- `aosp-security` (`android13-5.15`): `44c653d7`..`bd343994`. Its three commits (fuse-bpf lookup reference fixes, vmscan priority reset and incremental cgroup iteration) are in this kernel through the 5.15.227 LTS merge.
-- `bakasu` (`main`): `8fa29976`..`6cf01894`, KSU_VERSION 35520. Kernel changes: `strncpy()` replaced by `strscpy()`/`strscpy_pad()`, GET_MANAGERS reports how many managers it copied, a last-manager app id that a rescan no longer finds is dropped, the module blacklist field is renamed. The rest is manager, ksud and CI work.
-- `susfs` (`gki-android13-5.15`): `3bd8b451`..`2010e4ba`, still SUSFS v2.4.0. SUSFS SELinux types are now matched by their exact type value instead of by hash bucket, and the hidden access-vector rules use a cheaper hash. The KernelSU patch update only follows upstream KernelSU code and changes nothing in BakaSU.
-- `nomount` (`dev`): `87b05967`..`588906ee`, 12 kernel commits, NoMount protocol 23 (metamodule versionCode 810). Read-only opens of regular files on ext4, F2FS, EROFS, squashfs, tmpfs and ramfs are served from the backing file's page cache without opening the backing file; fsync, splice and llseek follow the same path; encrypted backings are read directly once their key is set; the directory and file nodes are unified. Memory mappings still go through the backing file, which is now opened for a mapping on that path with the flags of the read-only open, so files over 2 GiB map too.
-- `droidspaces` reviewed at `624c9c55`, nothing to take.
-- Nothing else changed in the kernel since `rmx3997-v17`.
+- `susfs` (`gki-android13-5.15`): `2010e4ba`..`b6cd638a`, still SUSFS v2.4.0. With `CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS`, KernelSU and SUSFS symbols are now left out of the kernel symbol table when the kernel is built, instead of being filtered from each `/proc/kallsyms` read, so they are also gone from in-kernel symbol lookups. Upstream's name list is matched against whole symbol names (and their `.cfi_jt`/`.llvm.` variants) rather than as prefixes, so no stock kernel symbol is dropped, and the name prefixes hidden before are still hidden, which covers the BakaSU names the list lacks. The KernelSU patch update only rewords the option's help text.
+- `droidspaces` reviewed at `7a270f00`, nothing to take: the carried SysV IPC patch is unchanged, and the kernel options its new CPU pinning and IPv6 port forwarding use were already enabled.
+- Nothing else changed in the kernel since `rmx3997-v18`.
 
 ## Kernel features
 
