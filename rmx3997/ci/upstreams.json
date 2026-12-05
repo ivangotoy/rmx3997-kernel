@@ -18,7 +18,7 @@
       "mode": "subtree",
       "url": "https://git.digtvbg.com/ivangotoy/BakaSU",
       "ref": "main",
-      "pin": "6cf0189476348f3fdfbda3a1b43cc9cda7224f21",
+      "pin": "182472c8753eac567278035976053555d70fcf5c",
       "paths": {
         "kernel/": "drivers/kernelsu/"
       },
