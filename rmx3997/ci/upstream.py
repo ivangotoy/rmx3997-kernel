@@ -852,6 +852,7 @@ def cmd_verify(a):
         if c['mode'] != 'subtree':
             continue
         d = cache(name, c['url'], [c['ref']])
+        bad_before = bad
         for up, local in c['paths'].items():
             entries = [l.split(None, 3) for l in out('-C', str(d), 'ls-tree', '-r', c['pin'], '--', up or '.').splitlines()]
             files = [e[3] for e in entries if e[0] != '120000' and
@@ -863,7 +864,10 @@ def cmd_verify(a):
                 if have != want and lp not in c.get('local_modified', []):
                     bad += 1
                     print('%s: %s differs from %s@%s' % (name, lp, p, c['pin'][:12]))
-        print('%s: pin %s verified' % (name, c['pin'][:12]))
+        if bad == bad_before:
+            print('%s: pin %s verified' % (name, c['pin'][:12]))
+        else:
+            print('%s: pin %s NOT verified, %d file(s) differ' % (name, c['pin'][:12], bad - bad_before))
     if bad:
         die('%d vendored files differ from their pins' % bad)
 

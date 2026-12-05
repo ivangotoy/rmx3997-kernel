@@ -783,6 +783,45 @@ class CheckUpdateCounts(unittest.TestCase):
         self.assertIn('manual-port files show only there', text)
 
 
+class VerifyComponentLine(unittest.TestCase):
+    """verify prints "verified" only for a component whose vendored files all
+    equal the pin; a component with a differing file says so."""
+
+    def test_differing_component_is_not_called_verified(self):
+        git = lambda *a, cwd=None: subprocess.run(['git', *a], cwd=cwd, env=upstream.GIT_ENV, check=True,
+                                                   capture_output=True, text=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as d:
+            up, tree = Path(d, 'up'), Path(d, 'tree')
+            git('init', '-q', str(up))
+            for name in ('src/same.c', 'src/differs.c', 'src/edited.c', 'clean/a.c'):
+                Path(up, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(up, name).write_text('upstream %s\n' % name)
+            git('add', '-A', cwd=up)
+            git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'made up', cwd=up)
+            pin = git('rev-parse', 'HEAD', cwd=up)
+            for name, text in (('one/same.c', 'upstream src/same.c\n'), ('one/differs.c', 'local\n'),
+                               ('one/edited.c', 'local\n'), ('two/a.c', 'upstream clean/a.c\n')):
+                Path(tree, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(tree, name).write_text(text)
+            manifest = {'components': {
+                'made-up-one': {'mode': 'subtree', 'url': 'u1', 'ref': 'main', 'pin': pin,
+                                'paths': {'src/': 'one/'}, 'local_modified': ['one/edited.c']},
+                'made-up-two': {'mode': 'subtree', 'url': 'u2', 'ref': 'main', 'pin': pin,
+                                'paths': {'clean/': 'two/'}}}}
+            with mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.object(upstream, 'cache', return_value=up), \
+                    mock.patch.object(upstream, 'REPO', tree), \
+                    mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
+                upstream.cmd_verify(mock.Mock())
+        lines = [str(c[0][0]) for c in p.call_args_list]
+        self.assertEqual(e.exception.code, 1)
+        self.assertIn('made-up-one: one/differs.c differs from src/differs.c@%s' % pin[:12], lines)
+        self.assertIn('made-up-one: pin %s NOT verified, 1 file(s) differ' % pin[:12], lines)
+        self.assertNotIn('made-up-one: pin %s verified' % pin[:12], lines)
+        self.assertIn('made-up-two: pin %s verified' % pin[:12], lines)
+        self.assertEqual(lines[-1], 'FAIL: 1 vendored files differ from their pins')
+
+
 class LatestReleaseLookup(unittest.TestCase):
     """The GitHub releases/latest lookup (zyc-clang, check and fresh) repeats a
     transient failure; a rate limit fails at once with a FAIL line."""
