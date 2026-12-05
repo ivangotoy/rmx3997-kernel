@@ -110,7 +110,7 @@
       "mode": "report",
       "url": "https://github.com/ravindu644/Droidspaces-OSS",
       "ref": "main",
-      "pin": "624c9c55c59a7187f84ec8bb6d01865d46506024",
+      "pin": "7a270f0012ba70c94598e0a729bbf4c64b655d52",
       "note": "Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_1_2_3.patch is carried by hand in include/linux/sched.h (SysV IPC in task_struct KABI slots 1-3; the 6_7_8 variant the GKI kernels use overlaps the slots 4-8 the OEM security guard writes); the DroidSpaces configs are in production.config; port by hand"
     },
     "anykernel3": {
