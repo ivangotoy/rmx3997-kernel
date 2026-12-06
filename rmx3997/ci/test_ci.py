@@ -1972,5 +1972,50 @@ class InitBootIsAnArgument(unittest.TestCase):
         self.assertNotIn("Path('/mnt/", self.TOOL.read_text())
 
 
+
+class MetamoduleCodeFromUpdateJson(unittest.TestCase):
+    """The metamodule versionCode comes from the fork's .forgejo/update.json at
+    the pinned commit, not from a commit count; a missing or bad file stops."""
+
+    def repo(self, d, content):
+        g = Path(d, 'nomount.git')
+        g.mkdir()
+        run = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a],
+                                        cwd=g, check=True, capture_output=True, text=True)
+        run('init', '-q')
+        for i in range(3):
+            Path(g, 'f').write_text(str(i))
+            run('add', 'f')
+            run('commit', '-q', '-m', str(i))
+        if content is not None:
+            Path(g, '.forgejo').mkdir()
+            Path(g, '.forgejo/update.json').write_text(content)
+            run('add', '.forgejo/update.json')
+            run('commit', '-q', '-m', 'update.json')
+        return run('rev-parse', 'HEAD').stdout.strip()
+
+    def code(self, content):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(upstream, 'CACHE', Path(d)):
+            return upstream.metamodule_code(self.repo(d, content))
+
+    def test_reads_version_code(self):
+        self.assertEqual(self.code('{"version": "v1", "versionCode": 951}\n'), 951)
+
+    def fails(self, content, text):
+        with mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
+            self.code(content)
+        self.assertEqual(e.exception.code, 1)
+        self.assertIn(text, p.call_args[0][0])
+
+    def test_missing_file_stops(self):
+        self.fails(None, 'update.json not found')
+
+    def test_bad_json_stops(self):
+        self.fails('{', 'has no versionCode')
+
+    def test_non_integer_stops(self):
+        self.fails('{"versionCode": "951"}', 'is not a positive integer')
+
+
 if __name__ == '__main__':
     unittest.main()

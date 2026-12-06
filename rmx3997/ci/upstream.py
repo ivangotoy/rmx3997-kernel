@@ -576,9 +576,20 @@ def sub_once(text, pat, rep, what):
 
 
 def metamodule_code(tip):
-    """versionCode of the NoMount metamodule build for commit tip: upstream's
-    build workflow sets it to `git rev-list --count HEAD`."""
-    return int(out('-C', str(CACHE / 'nomount.git'), 'rev-list', '--count', tip))
+    """versionCode of the NoMount metamodule release for commit tip, as the
+    fork publishes it in .forgejo/update.json at that commit. The module
+    release commit and the update.json commit differ, so a commit count of
+    tip is not the released versionCode."""
+    r = git('-C', str(CACHE / 'nomount.git'), 'show', tip + ':.forgejo/update.json', check=False)
+    if r.returncode:
+        die('nomount %s: .forgejo/update.json not found' % tip[:12])
+    try:
+        code = json.loads(r.stdout)['versionCode']
+    except (ValueError, KeyError, TypeError):
+        die('nomount %s: .forgejo/update.json has no versionCode' % tip[:12])
+    if type(code) is not int or code <= 0:
+        die('nomount %s: .forgejo/update.json versionCode %r is not a positive integer' % (tip[:12], code))
+    return code
 
 
 NOMOUNT_ROWS = (
