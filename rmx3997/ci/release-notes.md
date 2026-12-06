@@ -4,10 +4,9 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 
 ## Changes in this release
 
-- `bakasu` (`main`): `6cf01894`..`182472c8`, KSU_VERSION 35523. No kernel change: the range adds manager and CI tests only.
-- `susfs` (`gki-android13-5.15`): `2010e4ba`..`b6cd638a`, still SUSFS v2.4.0. With `CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS`, KernelSU and SUSFS symbols are now left out of the kernel symbol table when the kernel is built, instead of being filtered from each `/proc/kallsyms` read, so they are also gone from in-kernel symbol lookups. Upstream's name list is matched against whole symbol names (and their `.cfi_jt`/`.llvm.` variants) rather than as prefixes, so no stock kernel symbol is dropped, and the name prefixes hidden before are still hidden, which covers the BakaSU names the list lacks. The KernelSU patch update only rewords the option's help text.
-- `droidspaces` reviewed at `7a270f00`, nothing to take: the carried SysV IPC patch is unchanged, and the kernel options its new CPU pinning and IPv6 port forwarding use were already enabled.
-- Nothing else changed in the kernel since `rmx3997-v18`.
+- `nomount` (`main`): `588906ee`..`8b4e21aa`, now taken from the owner's fork `ivangotoy/nomount` (which merges upstream maxsteeel `dev`), still NoMount protocol 23; install the matching metamodule release `v2.3.1-951-5f19ecb-dev-ci10` (versionCode 951), built from the same kernel source. Directory listings track their readdir cursors per open directory instead of by a fixed position signature, so a real filesystem position can no longer be taken for a NoMount cursor. Writes, splice writes and fallocate forwarded to the backing file hold the backing filesystem's freeze protection; fallocate, fiemap, `lsattr` file attributes, fsync and O_DIRECT reads reach the backing file; setattr and xattr changes honour a read-only backing mount; file and directory rules backed on their own target filesystem are refused. The local corrections are kept: LSM and permission checks on the backing file (now also for the newly forwarded O_DIRECT read and fallocate), mmap through the backing file, `FILEID_INVALID` from `encode_fh`, the payload copy, the reboot-notifier shutdown and the built-in lifetime without an exit path.
+- `droidspaces` reviewed at `7bf4efab`, nothing to take: the carried SysV IPC patch is unchanged, and the IPv6 MASQUERADE its port forwarding now adds uses kernel options that were already enabled.
+- Nothing else changed in the kernel since `rmx3997-v19`.
 
 ## Kernel features
 
@@ -16,7 +15,7 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 | Base | Linux {version}, Android13-5.15 GKI, KMI 8: AOSP `android13-5.15-lts` plus the `android13-5.15` security fixes that have not reached the LTS branch yet |
 | Compiler | ZyC Clang 18, Full LTO |
 | Root | BakaSU (KernelSU fork, from the `ivangotoy/BakaSU` fork), SUSFS |
-| Module mounting | NoMount, protocol 23 (metamodule versionCode 810) |
+| Module mounting | NoMount, protocol 23 (metamodule versionCode 951) |
 | Security | Clang CFI for the kernel and OEM modules, strong stack protector, Baseband Guard |
 | OEM compatibility | Stock vendor modules load unchanged: OEM security guard, sched_assist, binder strategy, F2FS appboost and compression, ZRAM and HybridSwap |
 | TCP congestion control | BBRv3 (`bbr3`, default) with per-socket context ownership, BBR, BIC, CUBIC, Westwood, HTCP |

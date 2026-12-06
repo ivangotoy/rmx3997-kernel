@@ -24,7 +24,7 @@ come from Forgejo Actions; see Releases for downloads.
 | Kernel | Linux 5.15.227, Android13-5.15 GKI KMI8 |
 | Compiler | ZyC Clang 18.0.0git (LLVM `3dea0aa8`), Full LTO, strict CFI |
 | Default TCP congestion control | `bbr3` (BBRv3 backport); upstream `bbr` still available |
-| Metamodule support | NoMount protocol 23 (metamodule versionCode 810) |
+| Metamodule support | NoMount protocol 23 (metamodule versionCode 951) |
 
 ## Features
 
@@ -64,7 +64,7 @@ zram driver.
 **Root and security tooling**
 
 - BakaSU (KernelSU fork) built in from the `ivangotoy/BakaSU` fork, SUSFS `b6cd638a` (v2.4.0)
-- NoMount on the upstream track (maxsteeel `dev`), protocol 23
+- NoMount on the upstream track (owner fork `ivangotoy/nomount` `main`), protocol 23
 - Baseband Guard built in
 - CFI enforced for both kernel and OEM modules, stack protector strong
 - MGLRU built in and enabled by default
@@ -310,6 +310,7 @@ current entry points.
 | `rmx3997-v17` | 5.15.226 | Upstream update: `android13-5.15` security branch update (HID wacom fix), SUSFS v2.4.0 at `3bd8b451` (sus paths hidden from isolated processes), NoMount `87b05967` (metamodule 796) |
 | `rmx3997-v18` | 5.15.227 | Upstream update: Linux 5.15.227 (from 5.15.226), `android13-5.15` security fixes now carried by the LTS (fuse-bpf, vmscan), BakaSU `6cf01894`, SUSFS v2.4.0 at `2010e4ba` (exact SELinux type matching), NoMount `588906ee` (metamodule 810), stock struct layouts kept, config refresh |
 | `rmx3997-v19` | 5.15.227 | Upstream update: BakaSU `182472c8`, SUSFS v2.4.0 at `b6cd638a` (KernelSU and SUSFS symbols removed from the kernel symbol table at build time instead of filtered from `/proc/kallsyms`), DroidSpaces reviewed at `7a270f00` |
+| `rmx3997-v20` | 5.15.227 | Upstream update: NoMount `8b4e21aa` from the owner fork (metamodule 951): readdir cursors tracked per open directory, freeze protection on the backing filesystem for forwarded writes, fallocate, fiemap, file attributes and O_DIRECT forwarded to the backing file; DroidSpaces reviewed at `7bf4efab` |
 
 Earlier development deliveries (baseline, networking, parity, D1, D2, E) are
 recorded in `rmx3997/delivery-provenance.json`.
