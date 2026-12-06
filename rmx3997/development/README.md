@@ -1,12 +1,14 @@
 # RMX3997 development interface status
 
-The current phone-confirmed candidate and installation instructions are in
-the [RMX3997 README](../README.md), with exact [provenance](../delivery-provenance.json).
+The current build (`../ci/build.sh` with `../config/production.config`) and
+installation are described in the [repository README](../../README.md).
+Delivery history: [delivery-provenance.json](../delivery-provenance.json).
 
 | Interface | Status |
 | --- | --- |
-| `prepare-stage.py`, `prepare-kmi-whitelist.py`, `flatten_symbol_list` | Current production config preparation; selects `../config/production.config`. Explicit ancestor/stage paths replace the old positional stage-name interface. |
-| `build-stage.py`, `resource-guard.py`, `resource_guard.py` | Current guarded build launcher, compatibility adapter and retained supervisor. Prior execution is evidence for the frozen candidate only. |
+| `prepare-stage.py`, `prepare-kmi-whitelist.py`, `flatten_symbol_list` | Historical config preparation; `../ci/build.sh` uses `../config/production.config` and its symbol list directly. `test-kmi-whitelist.py` still exercises `prepare-kmi-whitelist.py`. |
+| `resource-guard.py`, `resource_guard.py` | Current memory guard: `../ci/build.sh` runs the kernel build under `resource-guard.py`, which uses the `resource_guard.py` supervisor. |
+| `build-stage.py` | Historical guarded build launcher; its prior execution is evidence for the frozen candidate only. |
 | `test-kmi-whitelist.py` | Targeted whitelist producer/consumer regression; not kernel build or phone proof. |
 | `test-resource-guard.py`, `test-provider.py`, `test-provider-kcompress.py` | Self-contained regressions of the guard supervisor and the provider zram/kcompress function bodies (host shim); run with `--output NEW_DIR` and a disk-backed `TMPDIR`. |
 | Retired tests | The other `test-*.py` scripts were removed on 2026-11-14: they needed fixture trees of an earlier build host or checked source that later upstream updates replaced. They remain in git history. |
