@@ -314,6 +314,7 @@ current entry points.
 | `rmx3997-v18` | 5.15.227 | Upstream update: Linux 5.15.227 (from 5.15.226), `android13-5.15` security fixes now carried by the LTS (fuse-bpf, vmscan), BakaSU `6cf01894`, SUSFS v2.4.0 at `2010e4ba` (exact SELinux type matching), NoMount `588906ee` (metamodule 810), stock struct layouts kept, config refresh |
 | `rmx3997-v19` | 5.15.227 | Upstream update: BakaSU `182472c8`, SUSFS v2.4.0 at `b6cd638a` (KernelSU and SUSFS symbols removed from the kernel symbol table at build time instead of filtered from `/proc/kallsyms`), DroidSpaces reviewed at `7a270f00` |
 | `rmx3997-v20` | 5.15.227 | Upstream update: NoMount `8b4e21aa` from the owner fork (metamodule 951): readdir cursors tracked per open directory, freeze protection on the backing filesystem for forwarded writes, fallocate, fiemap, file attributes and O_DIRECT forwarded to the backing file; DroidSpaces reviewed at `7bf4efab` |
+| `rmx3997-v21` | 5.15.227 | BakaSU version name now carries the tag of the pinned commit, `v4.2.0-rc3-ci17` (was `v4.2.0-rc3-ci16`); nothing else changed |
 
 Earlier development deliveries (baseline, networking, parity, D1, D2, E) are
 recorded in `rmx3997/delivery-provenance.json`.

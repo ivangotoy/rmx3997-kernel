@@ -4,9 +4,8 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 
 ## Changes in this release
 
-- `nomount` (`main`): `588906ee`..`8b4e21aa`, now taken from the owner's fork `ivangotoy/nomount` (which merges upstream maxsteeel `dev`), still NoMount protocol 23; install the matching metamodule release `v2.3.1-951-5f19ecb-dev-ci10` (versionCode 951), built from the same kernel source. Directory listings track their readdir cursors per open directory instead of by a fixed position signature, so a real filesystem position can no longer be taken for a NoMount cursor. Writes, splice writes and fallocate forwarded to the backing file hold the backing filesystem's freeze protection; fallocate, fiemap, `lsattr` file attributes, fsync and O_DIRECT reads reach the backing file; setattr and xattr changes honour a read-only backing mount; file and directory rules backed on their own target filesystem are refused. The local corrections are kept: LSM and permission checks on the backing file (now also for the newly forwarded O_DIRECT read and fallocate), mmap through the backing file, `FILEID_INVALID` from `encode_fh`, the payload copy, the reboot-notifier shutdown and the built-in lifetime without an exit path.
-- `droidspaces` reviewed at `7bf4efab`, nothing to take: the carried SysV IPC patch is unchanged, and the IPv6 MASQUERADE its port forwarding now adds uses kernel options that were already enabled.
-- Nothing else changed in the kernel since `rmx3997-v19`.
+- `bakasu`: the BakaSU version name (`KSU_TAG_NAME`, shown by the manager) now carries `v4.2.0-rc3-ci17`, the tag of the pinned commit `182472c8`, instead of the previous tag `v4.2.0-rc3-ci16`. Source, commit count and version code 35523 are unchanged.
+- Nothing else changed in the kernel since `rmx3997-v20`.
 
 ## Kernel features
 
