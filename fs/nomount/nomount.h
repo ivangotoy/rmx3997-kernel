@@ -10,6 +10,7 @@
 #include <linux/rwsem.h>
 #include <linux/atomic.h>
 #include <linux/file.h>
+#include <linux/mount.h>
 #include <linux/magic.h>
 #include <linux/exportfs.h>
 #include <linux/key-type.h>
@@ -71,8 +72,14 @@ struct nm_dir_ops {
 
     struct inode_operations fake_iop;
     struct file_operations fake_fop;
-    struct dentry_operations fake_dops;
     struct rcu_head rcu;
+};
+
+/* the d_op NoMount gives a real dentry: its original table with nm_d_revalidate, one per table and superblock */
+struct nm_fake_dops {
+    struct dentry_operations fake;
+    const struct dentry_operations *orig;
+    struct nm_fake_dops *next;
 };
 
 struct nm_sop {
@@ -85,6 +92,7 @@ struct nm_sop {
     struct super_block *sb;
     struct rcu_head rcu;
     struct list_head list;
+    struct nm_fake_dops *fake_dops_list; /* a dentry may hold one until the superblock goes */
 };
 
 struct nm_inode_info {
@@ -211,39 +219,14 @@ static void nm_shutdown_release(void);
 static int nm_del_rule_locked(const char *path, u16 len, unsigned int uid, unsigned int uid_end, unsigned int deny_start, unsigned int deny_end);
 static void nm_clear_state(int clear_flags);
 
-/* =====================================================================
- * NoMount VFS Offset Protocol
- * =====================================================================
- * 64-bit layout: [ 16-bit 'nm' ][ 16-bit FRAG ][ 32-bit ID ]
- * 32-bit layout: [ 16-bit 'nm' ][ 16-bit ID ]
- */
-#define NM_SIG_16 0x6E6DULL /* "nm" in hex */
-static inline bool nm_is_virtual_pos(loff_t pos) {
+/* readdir cursors: see nomount_readdir.h; 32-bit callers get 32-bit positions */
+#include "nomount_readdir.h"
+static inline bool nm_rd_compat(void) {
 #ifdef CONFIG_COMPAT
-    if (in_compat_syscall()) return (pos & 0xFFFF0000ULL) == (NM_SIG_16 << 16);
+    return in_compat_syscall();
+#else
+    return false;
 #endif
-    return (pos & 0xFFFF000000000000ULL) == (NM_SIG_16 << 48);
-}
-
-static inline loff_t nm_pack_pos(u32 id, u32 frag) {
-#ifdef CONFIG_COMPAT
-    if (in_compat_syscall()) return (NM_SIG_16 << 16) | (id & 0xFFFF);
-#endif
-    return ((loff_t)NM_SIG_16 << 48) | ((loff_t)(frag & 0xFFFF) << 32) | id;
-}
-
-static inline u32 nm_unpack_frag(loff_t pos) {
-#ifdef CONFIG_COMPAT
-    if (in_compat_syscall()) return 0;
-#endif
-    return (u32)((pos >> 32) & 0xFFFF);
-}
-
-static inline u32 nm_unpack_pos(loff_t pos) {
-#ifdef CONFIG_COMPAT
-    if (in_compat_syscall()) return pos & 0xFFFF;
-#endif
-    return (u32)pos;
 }
 
 static __always_inline u32 nm_child_frag(u32 hash) {
@@ -436,13 +419,9 @@ static inline struct nm_sop *nm_get_nm_sop(const struct super_operations *sop) {
     return NULL;
 }
 
-#define NM_DOP_INITIALIZING ((const struct dentry_operations *)1L)
 static inline const struct dentry_operations *nm_get_orig_dops(struct nm_dir_ops *iop)
 {
-    const struct dentry_operations *dops;
-    if (!iop) return NULL;
-    dops = smp_load_acquire(&iop->orig_dops);
-    return (dops == NM_DOP_INITIALIZING) ? NULL : dops;
+    return iop ? smp_load_acquire(&iop->orig_dops) : NULL;
 }
 
 static inline int nm_call_orig_revalidate(const struct dentry_operations *dops, struct inode *parent_inode,
@@ -456,12 +435,29 @@ static inline int nm_call_orig_revalidate(const struct dentry_operations *dops, 
 #endif
 }
 
+/* page-cache reads on a virtual file pass the virtual struct file to the backing a_ops: FUSE takes its fuse_file
+ * from file->private_data; tmpfs and overlayfs mappings have no readpage/read_folio at all */
+static bool nm_backing_mapping_unsafe(struct super_block *sb)
+{
+    switch (sb->s_magic) {
+    case 0x65735546: /* FUSE_SUPER_MAGIC, not in every kernel's magic.h */
+    case TMPFS_MAGIC:
+    case OVERLAYFS_SUPER_MAGIC:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/* the virtual inode kept its own (empty) mapping: there is no page cache to map */
+static inline bool nm_own_mapping(struct inode *inode) { return inode->i_mapping == &inode->i_data; }
+
 static inline bool nm_inode_is_virtual(struct inode *inode) {
     return inode->i_op == &nm_file_iops || inode->i_op == &nm_dir_iops;
 }
 
 static bool nm_is_our_dops(struct nm_dir_ops *iop, const struct dentry_operations *dop) {
-    return dop == &nm_dops || (iop && dop == &iop->fake_dops);
+    return dop == &nm_dops || (iop && dop && dop->d_revalidate == nm_dops.d_revalidate);
 }
 
 static inline umode_t nm_visible_mode(umode_t mode) {
@@ -485,6 +481,12 @@ static bool nm_can_read_direct(struct inode *inode, struct file *file, struct in
 {
     if (!S_ISREG(inode->i_mode) || (file->f_flags & (O_ACCMODE | O_DIRECT | O_TRUNC)) != O_RDONLY || (IS_ENCRYPTED(r_inode) && !nm_fscrypt_has_encryption_key(r_inode)))
         return false;
+    /* the backing open's large-file check (EOVERFLOW): a direct read would skip it */
+    if (!(file->f_flags & O_LARGEFILE) && i_size_read(r_inode) > MAX_NON_LFS) return false;
+    /* only an open loads the verity info that ext4/f2fs verify reads with: unopened, pages go unverified into the cache */
+#ifdef IS_VERITY
+    if (IS_VERITY(r_inode)) return false;
+#endif
 
     unsigned long m = r_inode->i_sb->s_magic;
     return m == EXT4_SUPER_MAGIC || m == F2FS_SUPER_MAGIC || m == SQUASHFS_MAGIC
