@@ -1988,8 +1988,9 @@ class MetamoduleCodeFromUpdateJson(unittest.TestCase):
             run('add', 'f')
             run('commit', '-q', '-m', str(i))
         if content is not None:
+            rel = run('rev-parse', 'HEAD').stdout.strip()
             Path(g, '.forgejo').mkdir()
-            Path(g, '.forgejo/update.json').write_text(content)
+            Path(g, '.forgejo/update.json').write_text(content.replace('@REL@', rel))
             run('add', '.forgejo/update.json')
             run('commit', '-q', '-m', 'update.json')
         return run('rev-parse', 'HEAD').stdout.strip()
@@ -1999,7 +2000,8 @@ class MetamoduleCodeFromUpdateJson(unittest.TestCase):
             return upstream.metamodule_code(self.repo(d, content))
 
     def test_reads_version_code(self):
-        self.assertEqual(self.code('{"version": "v1", "versionCode": 951}\n'), 951)
+        self.assertEqual(self.code('{"version": "v1", "versionCode": 951, "changelog": '
+                                   '"https://example.invalid/o/nomount/raw/commit/@REL@/CHANGELOG.md"}\n'), 951)
 
     def fails(self, content, text):
         with mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
@@ -2015,6 +2017,100 @@ class MetamoduleCodeFromUpdateJson(unittest.TestCase):
 
     def test_non_integer_stops(self):
         self.fails('{"versionCode": "951"}', 'is not a positive integer')
+
+    def test_unknown_release_commit_stops(self):
+        self.fails('{"versionCode": 951, "changelog": "https://example.invalid/o/nomount/raw/commit/%s/'
+                   'CHANGELOG.md"}' % ('d' * 40), 'names no release commit')
+
+
+class MetamoduleReleaseOfTip(unittest.TestCase):
+    """plan-release names a metamodule release only when the fork built it from
+    the pinned NoMount kernel source: kernel commits pushed after a release keep
+    the previous update.json, so planning stops instead of naming that release."""
+    ID = ['-c', 'user.name=Made Up', '-c', 'user.email=made-up@example.invalid']
+    URL = 'https://example.invalid/o/nomount/raw/commit/%s/CHANGELOG.md'
+
+    def fork(self, g):
+        g.mkdir(parents=True)
+        run = lambda *a: subprocess.run(['git', *self.ID, *a], cwd=g, check=True,
+                                        capture_output=True, text=True).stdout.strip()
+
+        def commit(path, text):
+            Path(g, path).parent.mkdir(parents=True, exist_ok=True)
+            Path(g, path).write_text(text)
+            run('add', path)
+            run('commit', '-q', '-m', path)
+            return run('rev-parse', 'HEAD')
+        run('init', '-q')
+        rel = commit('kernel/src/nomount.c', 'int v1;\n')
+        upd = commit('.forgejo/update.json', json.dumps({'versionCode': 7, 'changelog': self.URL % rel}))
+        notes = commit('CHANGELOG.md', 'notes\n')
+        unreleased = commit('kernel/src/nomount.c', 'int v2;\n')
+        commit('.forgejo/update.json', json.dumps({'versionCode': 8}))
+        bare = run('rev-parse', 'HEAD')
+        return {'update': upd, 'notes': notes, 'unreleased': unreleased, 'no-changelog': bare}
+
+    def plan(self, which):
+        notes = ('Kernel {kernel}\n\n## Changes in this release\n\n- old\n\n## Kernel features\n\n'
+                 '| Module mounting | NoMount, protocol 1 (metamodule versionCode 1) |\n')
+        readme = ('# made-up kernel - Linux 5.15.1\n\n| Kernel | Linux 5.15.1, GKI |\n'
+                  '| Metamodule support | NoMount protocol 1 (metamodule versionCode 1) |\n\n'
+                  '- NoMount on the upstream track (example `main`), protocol 1\n\n'
+                  '| Release | Kernel | Change |\n| --- | --- | --- |\n| `rmx3997-v1` | 5.15.1 | first |\n')
+        with tempfile.TemporaryDirectory() as d:
+            tips = self.fork(Path(d, 'cache', 'nomount.git'))
+            tip = tips[which]
+            manifest = {'components': {'nomount': {'mode': 'subtree', 'ref': 'main', 'pin': tip}}}
+            ws = Path(d, 'stage', 'src')
+            ws.mkdir(parents=True)
+            stage = ws.parent
+            upstream.git('init', '-q', cwd=ws)
+            files = {'Makefile': 'VERSION = 5\nPATCHLEVEL = 15\nSUBLEVEL = 1\n',
+                     'fs/nomount/nomount.h': '#define NOMOUNT_BASE_VERSION "1"\n', 'README.md': readme,
+                     'rmx3997/ci/release-notes.md': notes, upstream.MANIFEST: json.dumps(manifest)}
+            for path, text in files.items():
+                Path(ws, path).parent.mkdir(parents=True, exist_ok=True)
+                Path(ws, path).write_text(text)
+            upstream.git('add', '.', cwd=ws)
+            upstream.git(*self.ID, 'commit', '-q', '-m', 'base', cwd=ws)
+            base = upstream.out('rev-parse', 'HEAD', cwd=ws)
+            cand = {'base': base, 'changed': True, 'components': [
+                {'name': 'nomount', 'status': 'applied', 'pin': '1' * 40, 'tip': tip, 'count': 1}]}
+            (stage / 'candidate.json').write_text(json.dumps(cand))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'next_tag', return_value=('rmx3997-v2', base)), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.object(upstream, 'CACHE', Path(d, 'cache')), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print') as p:
+                try:
+                    upstream.cmd_plan_release(mock.Mock(stage=str(stage), repo_url='https://example.invalid/o/r.git'))
+                    code = 0
+                except SystemExit as e:
+                    code = e.code
+            lines = [c[0][0] for c in p.call_args_list if c[0]]
+            return code, lines, (ws / 'README.md').read_text(), upstream.out('rev-parse', 'HEAD', cwd=ws) != base
+
+    def test_release_of_the_same_kernel_source(self):
+        for which in ('update', 'notes'):
+            code, _, readme, committed = self.plan(which)
+            self.assertEqual(code, 0, which)
+            self.assertTrue(committed, which)
+            self.assertIn('| Metamodule support | NoMount protocol 1 (metamodule versionCode 7) |', readme)
+
+    def test_unreleased_kernel_commit_stops(self):
+        code, lines, readme, committed = self.plan('unreleased')
+        self.assertEqual(code, 1)
+        self.assertFalse(committed)
+        self.assertIn('(metamodule versionCode 1) |', readme)
+        self.assertTrue(any(l.startswith('FAIL: nomount ') and
+                            'no metamodule release for this kernel source yet' in l for l in lines), lines)
+
+    def test_update_json_without_release_commit_stops(self):
+        code, lines, _, committed = self.plan('no-changelog')
+        self.assertEqual(code, 1)
+        self.assertFalse(committed)
+        self.assertTrue(any(l.startswith('FAIL: nomount ') and 'names no release commit' in l
+                            for l in lines), lines)
 
 
 if __name__ == '__main__':

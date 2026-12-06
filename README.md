@@ -242,7 +242,10 @@ file that needs a manual port, one of the manual components above, or a branch
 that moved during the run) fails the run at that point with a line naming the
 component and the reason. Nothing is built, tagged or released from a
 partially refreshed tree, even when other components applied cleanly. When
-every component is current the run does nothing.
+every component is current the run does nothing. A NoMount update also stops
+before the build when the fork's `.forgejo/update.json` names a metamodule
+release built from other NoMount kernel source than the new pin: that kernel
+source has no metamodule release yet.
 
 `olddefconfig` may add new symbols; a change to any existing option fails the
 run. The run then picks the next `rmx3997-vN` tag and adds one commit with the

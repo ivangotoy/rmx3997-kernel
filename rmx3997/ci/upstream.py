@@ -579,16 +579,32 @@ def metamodule_code(tip):
     """versionCode of the NoMount metamodule release for commit tip, as the
     fork publishes it in .forgejo/update.json at that commit. The module
     release commit and the update.json commit differ, so a commit count of
-    tip is not the released versionCode."""
-    r = git('-C', str(CACHE / 'nomount.git'), 'show', tip + ':.forgejo/update.json', check=False)
+    tip is not the released versionCode. Kernel commits pushed after a release
+    keep the previous update.json until the next one, so the release commit
+    (from the changelog URL) must have tip's vendored NoMount files; otherwise
+    no metamodule release exists for this kernel source yet and this stops."""
+    d = str(CACHE / 'nomount.git')
+    r = git('-C', d, 'show', tip + ':.forgejo/update.json', check=False)
     if r.returncode:
         die('nomount %s: .forgejo/update.json not found' % tip[:12])
     try:
-        code = json.loads(r.stdout)['versionCode']
+        info = json.loads(r.stdout)
+        code = info['versionCode']
     except (ValueError, KeyError, TypeError):
         die('nomount %s: .forgejo/update.json has no versionCode' % tip[:12])
     if type(code) is not int or code <= 0:
         die('nomount %s: .forgejo/update.json versionCode %r is not a positive integer' % (tip[:12], code))
+    m = re.search(r'/commit/([0-9a-f]{40})/', str(info.get('changelog')))
+    if not m or git('-C', d, 'cat-file', '-e', m.group(1) + '^{commit}', check=False).returncode:
+        die('nomount %s: .forgejo/update.json names no release commit of the fork' % tip[:12])
+    paths = list(load()['components']['nomount']['paths'])
+    diff = git('-C', d, 'diff', '--quiet', m.group(1), tip, '--', *paths, check=False).returncode
+    if diff not in (0, 1):
+        die('nomount %s: git diff against release commit %s failed' % (tip[:12], m.group(1)[:12]))
+    if diff:
+        die('nomount %s: metamodule release %d was built from %s, whose %s differs from this commit; '
+            'no metamodule release for this kernel source yet' % (tip[:12], code, m.group(1)[:12],
+                                                                 ', '.join(paths)))
     return code
 
 
