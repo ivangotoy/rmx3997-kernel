@@ -51,7 +51,7 @@ sources, except where the stock vendor modules of this device rule it out:
 | Namespaces | User, PID, IPC and related namespaces. Creating a user namespace requires CAP_SYS_ADMIN. |
 | OverlayFS | Layered filesystem support. |
 | BTF and tracing | BTF, kallsyms, kprobes, uprobes, and BPF events. |
-| RCU lazy | Lazy RCU callback batching (`CONFIG_RCU_LAZY=y`). |
+| RCU lazy | Lazy RCU callback batching, built in (`CONFIG_RCU_LAZY=y`) but off by default as in the GKI defconfig (`CONFIG_RCU_LAZY_DEFAULT_OFF=y`); enable it with the boot parameter `rcutree.enable_rcu_lazy=1` on CPUs whose callbacks are offloaded (`rcu_nocbs`). |
 | MGLRU | Multi-generational LRU page reclaim, built in and enabled by default (`CONFIG_LRU_GEN=y`, `CONFIG_LRU_GEN_ENABLED=y`), as in the GKI 6.6 kernel. |
 | ARM64 optimizations | Memory prefetch and 16-byte clear-page alignment. |
 | Full LTO | Full Clang LTO, ZyC Clang 18 (the same compiler as the GKI 6.6 kernel). |
