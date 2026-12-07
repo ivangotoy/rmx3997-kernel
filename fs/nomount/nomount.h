@@ -42,6 +42,7 @@
 /* node flags */
 #define NM_NODE_NATIVE_FILE (1 << 0)
 #define NM_NODE_HAS_ANCHOR  (1 << 1)
+#define NM_NODE_HAS_OPAQUE (1 << 2)
 
 /* logs */
 #define nm_debug(fmt, ...) printk(KERN_DEBUG "NoMount: [DEBUG] " fmt, ##__VA_ARGS__)
@@ -122,6 +123,7 @@ struct nm_rule {
     unsigned int deny_start;
     unsigned int deny_end;
     u16 flags;
+    u8 d_type;
 };
 
 struct nm_rule_array {
@@ -143,6 +145,7 @@ struct nm_node {
     u16 name_len;
     u16 name_hash;
     u8 flags;
+    u8 needs_proxy_count;
     atomic_t refs;
     union { struct hlist_node ht_node; struct nm_node *next; struct rcu_head rcu; };
     char path[];
@@ -451,6 +454,17 @@ static bool nm_backing_mapping_unsafe(struct super_block *sb)
 
 /* the virtual inode kept its own (empty) mapping: there is no page cache to map */
 static inline bool nm_own_mapping(struct inode *inode) { return inode->i_mapping == &inode->i_data; }
+
+static inline long nm_call_ioctl(struct file *f, unsigned int cmd, unsigned long arg, bool compat) {
+#ifdef CONFIG_COMPAT
+    if (compat) {
+        if (!f->f_op || !f->f_op->compat_ioctl) return -ENOTTY;
+        return f->f_op->compat_ioctl(f, cmd, arg);
+    }
+#endif
+    if (!f->f_op || !f->f_op->unlocked_ioctl) return -ENOTTY;
+    return f->f_op->unlocked_ioctl(f, cmd, arg);
+}
 
 static inline bool nm_inode_is_virtual(struct inode *inode) {
     return inode->i_op == &nm_file_iops || inode->i_op == &nm_dir_iops;
