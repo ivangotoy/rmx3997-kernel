@@ -1434,6 +1434,60 @@ class BakasuCacheFollowsUrl(unittest.TestCase):
             self.assertEqual(self.git('-C', str(reused), 'tag', '-l', 'v1-upstream-only'), '')
 
 
+class BakasuTagFromThisRun(unittest.TestCase):
+    """candidate writes KSU_TAG_NAME from the bakasu tags fetched in this run:
+    a tag the fork added after the cache was filled names the new pin."""
+    ID = ['-c', 'user.name=Made Up', '-c', 'user.email=made-up@example.invalid']
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(['git', *a], cwd=cwd, env=upstream.GIT_ENV, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, repo, name, text):
+        Path(repo, name).parent.mkdir(parents=True, exist_ok=True)
+        Path(repo, name).write_text(text)
+        self.git('add', name, cwd=repo)
+        self.git(*self.ID, 'commit', '-q', '-m', 'made-up ' + name, cwd=repo)
+        return self.git('rev-parse', 'HEAD', cwd=repo)
+
+    def test_tag_added_after_the_cache_was_filled(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fork, rmx = d / 'fork', d / 'rmx'
+            self.git('init', '-q', '-b', 'main', str(fork))
+            pin = self.commit(fork, 'kernel/core.c', 'one\n')
+            self.git('tag', 'v1', cwd=fork)
+            tip = self.commit(fork, 'README.md', 'two\n')
+            manifest = {'components': {'bakasu': {
+                'mode': 'subtree', 'url': fork.as_uri(), 'ref': 'main', 'pin': pin,
+                'paths': {'kernel/': 'drivers/kernelsu/'}}}}
+            self.git('init', '-q', '-b', 'main', str(rmx))
+            self.commit(rmx, upstream.MANIFEST, json.dumps(manifest))
+            self.commit(rmx, 'drivers/kernelsu/UPSTREAM_COMMIT', pin + '\n')
+            main = self.commit(rmx, 'drivers/kernelsu/Kbuild', (
+                'ifneq ($(BAKASU_UPSTREAM),%s)\n# BakaSU %s.\nKSU_LOCAL_VERSION := 1\n'
+                'KSU_VERSION := 30701\nKSU_TAG_NAME := v1\nKSU_COMMIT_SHA := %s\nendif\n')
+                % (pin, pin, pin[:8]))
+            stage = d / 'stage'
+            stage.mkdir()
+            (stage / 'check.json').write_text(json.dumps([
+                {'name': 'bakasu', 'pin': pin, 'tip': tip, 'new': True}]))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'CACHE', d / 'cache'), \
+                    mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'):
+                cached = upstream.cache('bakasu', fork.as_uri(), ['main'])
+                self.assertEqual(self.git('-C', str(cached), 'describe', '--tags', '--abbrev=0', tip), 'v1')
+                self.git('tag', 'v2', tip, cwd=fork)
+                upstream.cmd_candidate(mock.Mock(stage=str(stage), repo_url=rmx.as_uri(), expect_main=main))
+            row = json.loads((stage / 'candidate.json').read_text())['components'][0]
+            kbuild = (stage / 'src/drivers/kernelsu/Kbuild').read_text()
+        self.assertEqual(row['status'], 'applied')
+        self.assertIn('KSU_TAG_NAME := v2\n', kbuild)
+        self.assertIn('# BakaSU %s.\n' % tip, kbuild)
+
+
 class PruneStages(unittest.TestCase):
     """prune-stages removes only the build trees of old run-/upstream- stages."""
 
