@@ -377,7 +377,7 @@ static int do_uid_should_umount(void __user *arg)
 // this api is mainly used to tell the zygisk implementation which app is the root manager.
 // we return the last used manager's uid so it can inject ZYGISK_ENABLED=1.
 // if the user has not opened any manager yet, we return the first registered manager.
-// if no manager is registered, return -1 (KSU_INVALID_APPID).
+// if no manager is registered, return KSU_INVALID_APPID (-1 as u16, so userspace reads 65535).
 static int do_get_manager_appid(void __user *arg)
 {
     struct ksu_get_manager_appid_cmd cmd;
@@ -815,9 +815,14 @@ static int manage_try_umount(void __user *arg)
 
     // this is just strcmp'd wipe anyway
     case KSU_UMOUNT_DEL: {
-        long len = strncpy_from_user(buf, (const char __user *)cmd.arg, sizeof(buf) - 1);
-        if (len <= 0)
+        long len = strncpy_from_user(buf, (const char __user *)cmd.arg, sizeof(buf));
+        if (len < 0)
             return -EFAULT;
+        if (len == 0)
+            return -EINVAL;
+        // no NUL within buf: like ADD, never match a truncated path against the list
+        if (len == sizeof(buf))
+            return -ENAMETOOLONG;
 
         buf[sizeof(buf) - 1] = '\0';
 

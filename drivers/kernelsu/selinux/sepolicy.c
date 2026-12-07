@@ -384,6 +384,59 @@ static bool add_rule_raw(struct policydb *db, struct type_datum *src, struct typ
 #define xperm_set(x, p) (p[x >> 5] |= (1 << (x & 0x1f)))
 #define xperm_clear(x, p) (p[x >> 5] &= ~(1 << (x & 0x1f)))
 
+/*
+ * Split the ioctl range low..high into extended permission rules: a function
+ * rule for an end driver the range covers only in part, and one driver rule
+ * for the drivers it covers whole. A driver rule allows every function of its
+ * drivers, so a range that crosses drivers must not become one for its end
+ * drivers. Returns the number of rules written to out.
+ */
+static int xperm_range_rules(uint16_t low, uint16_t high, struct avtab_extended_perms out[3])
+{
+    int first = ioctl_driver(low), last = ioctl_driver(high);
+    int n = 0, i;
+
+    memset(out, 0, 3 * sizeof(*out));
+    if (low > high)
+        return 0;
+
+    if (first == last) {
+        out[0].specified = AVTAB_XPERMS_IOCTLFUNCTION;
+        out[0].driver = first;
+        for (i = ioctl_func(low); i <= ioctl_func(high); ++i)
+            xperm_set(i, out[0].perms.p);
+        return 1;
+    }
+
+    if (ioctl_func(low) != 0) {
+        out[n].specified = AVTAB_XPERMS_IOCTLFUNCTION;
+        out[n].driver = first;
+        for (i = ioctl_func(low); i <= 0xFF; ++i)
+            xperm_set(i, out[n].perms.p);
+        n++;
+        first++;
+    }
+
+    if (ioctl_func(high) != 0xFF) {
+        out[n].specified = AVTAB_XPERMS_IOCTLFUNCTION;
+        out[n].driver = last;
+        for (i = 0; i <= ioctl_func(high); ++i)
+            xperm_set(i, out[n].perms.p);
+        n++;
+        last--;
+    }
+
+    if (first <= last) {
+        out[n].specified = AVTAB_XPERMS_IOCTLDRIVER;
+        out[n].driver = 0;
+        for (i = first; i <= last; ++i)
+            xperm_set(i, out[n].perms.p);
+        n++;
+    }
+
+    return n;
+}
+
 static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src, struct type_datum *tgt,
                                struct class_datum *cls, uint16_t low, uint16_t high, int effect, bool invert)
 {
@@ -420,43 +473,37 @@ static void add_xperm_rule_raw(struct policydb *db, struct type_datum *src, stru
 
         struct avtab_datum *datum;
         struct avtab_node *node;
-        struct avtab_extended_perms xperms;
+        struct avtab_extended_perms rules[3];
+        int n = xperm_range_rules(low, high, rules);
+        int r, i;
 
-        memset(&xperms, 0, sizeof(xperms));
-        if (ioctl_driver(low) != ioctl_driver(high)) {
-            xperms.specified = AVTAB_XPERMS_IOCTLDRIVER;
-            xperms.driver = 0;
-        } else {
-            xperms.specified = AVTAB_XPERMS_IOCTLFUNCTION;
-            xperms.driver = ioctl_driver(low);
-        }
-        int i;
-        if (xperms.specified == AVTAB_XPERMS_IOCTLDRIVER) {
-            for (i = ioctl_driver(low); i <= ioctl_driver(high); ++i) {
-                if (invert)
-                    xperm_clear(i, xperms.perms.p);
-                else
-                    xperm_set(i, xperms.perms.p);
+        for (r = 0; r < n; r++) {
+            struct avtab_extended_perms *xperms = &rules[r];
+
+            if (invert) {
+                // Removing: clear the bits in an existing rule, never create one
+                node = avtab_search_node(&db->te_avtab, &key);
+                while (node && (node->datum.u.xperms->specified != xperms->specified ||
+                                node->datum.u.xperms->driver != xperms->driver))
+                    node = avtab_search_node_next(node, key.specified);
+                if (!node)
+                    continue;
+                for (i = 0; i < ARRAY_SIZE(xperms->perms.p); i++)
+                    node->datum.u.xperms->perms.p[i] &= ~xperms->perms.p[i];
+                continue;
             }
-        } else {
-            for (i = ioctl_func(low); i <= ioctl_func(high); ++i) {
-                if (invert)
-                    xperm_clear(i, xperms.perms.p);
-                else
-                    xperm_set(i, xperms.perms.p);
+
+            node = get_avtab_node(db, &key, xperms);
+            if (!node) {
+                pr_warn("add_xperm_rule_raw cannot found node!\n");
+                return;
             }
-        }
+            datum = &node->datum;
 
-        node = get_avtab_node(db, &key, &xperms);
-        if (!node) {
-            pr_warn("add_xperm_rule_raw cannot found node!\n");
-            return;
+            // Allow updating permission bits of existing xperms
+            for (i = 0; i < ARRAY_SIZE(xperms->perms.p); i++)
+                datum->u.xperms->perms.p[i] |= xperms->perms.p[i];
         }
-        datum = &node->datum;
-
-        // Allow updating permission bits of existing xperms
-        for (i = 0; i < ARRAY_SIZE(xperms.perms.p); i++)
-            datum->u.xperms->perms.p[i] |= xperms.perms.p[i];
     }
 }
 
@@ -629,25 +676,28 @@ static bool add_filename_trans(struct policydb *db, const char *s, const char *t
     key.tclass = cls->value;
     key.name = (char *)o;
 
-    struct filename_trans_datum *last = NULL, *old_owner = NULL;
+    struct filename_trans_datum *last = NULL, *old_owner = NULL, *match = NULL;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0) || defined(KSU_COMPAT_HAS_HASHTAB_KEY_PARAMS)
     struct filename_trans_datum *trans = policydb_filenametr_search(db, &key);
 #else
     struct filename_trans_datum *trans = hashtab_search(&db->filename_trans, &key);
 #endif
+    // Walk the whole chain: the first datum holding src decides its type (filename_compute_type),
+    // and it may come after the datum with the requested otype
     while (trans) {
-        if (ebitmap_get_bit(&trans->stypes, src->value - 1)) {
+        if (!old_owner && ebitmap_get_bit(&trans->stypes, src->value - 1)) {
             if (trans->otype == def->value)
                 return true;
             // The datum may be shared with other source types: move only src below
             old_owner = trans;
         }
-        if (trans->otype == def->value)
-            break;
+        if (!match && trans->otype == def->value)
+            match = trans;
         last = trans;
         trans = trans->next;
     }
+    trans = match;
 
     if (trans == NULL) {
         trans = (struct filename_trans_datum *)kcalloc(1, sizeof(*trans), GFP_KERNEL);
@@ -688,6 +738,9 @@ static bool add_filename_trans(struct policydb *db, const char *s, const char *t
         return false;
     if (ebitmap_set_bit(&trans->stypes, src->value - 1, 1))
         return false;
+    // db->len sizes every policy write buffer: grow it by the most one more source type can add
+    // (a new key and datum, or one old-format record), so the next policydb_write() still fits
+    db->len += 11 * sizeof(u32) + strlen(o);
     if (old_owner) {
         ebitmap_set_bit(&old_owner->stypes, src->value - 1, 0);
         return true;
@@ -732,6 +785,8 @@ static bool add_filename_trans(struct policydb *db, const char *s, const char *t
             kfree(trans);
             return false;
         }
+        // one more record (name length, name, stype, ttype, tclass, otype): keep db->len ahead of it
+        db->len += 5 * sizeof(u32) + strlen(o);
     } else {
         trans->otype = def->value;
     }
@@ -750,6 +805,16 @@ static bool add_genfscon(struct policydb *db, const char *fs_name, const char *p
 #define ksu_kvrealloc(p, new_size, _old_size) kvrealloc(p, new_size, GFP_KERNEL)
 #else
 #define ksu_kvrealloc(p, new_size, old_size) ksu_compat_kvrealloc(p, old_size, new_size, GFP_KERNEL)
+#endif
+
+#ifdef KSU_SUPPORT_ADD_TYPE
+// db->len sizes every policy write buffer: grow it by the most a new type adds to the written policy,
+// its type entry (4 u32 + name), its own attribute map (ebitmap: 3 u32 header + one 64-bit chunk with
+// its u32 start) and one chunk in the types map of each role
+static void ksu_grow_len_for_type(struct policydb *db, const char *type_name)
+{
+    db->len += 10 * sizeof(u32) + strlen(type_name) + (size_t)db->p_roles.nprim * 3 * sizeof(u32);
+}
 #endif
 
 static bool add_type(struct policydb *db, const char *type_name, bool attr)
@@ -842,6 +907,7 @@ static bool add_type(struct policydb *db, const char *type_name, bool attr)
 #ifdef CONFIG_KSU_SUSFS
     susfs_add_sus_type(type_name, type->value);
 #endif // #ifdef CONFIG_KSU_SUSFS
+    ksu_grow_len_for_type(db, type_name);
     return true;
 
 err_free:
@@ -899,6 +965,7 @@ err_free:
         ebitmap_set_bit(&db->role_val_to_struct[i]->types, value - 1, 1);
     }
 
+    ksu_grow_len_for_type(db, type_name);
     return true;
 #else
     // flex_array is not extensible, we need to create a new bigger one instead
@@ -999,6 +1066,7 @@ err_free:
     for (i = 0; i < db->p_roles.nprim; ++i) {
         ebitmap_set_bit(&db->role_val_to_struct[i]->types, value - 1, 1);
     }
+    ksu_grow_len_for_type(db, type_name);
     return true;
 #endif
 
@@ -1018,6 +1086,9 @@ static bool set_type_state(struct policydb *db, const char *type_name, bool perm
             if (ebitmap_set_bit(&db->permissive_map, type->value, permissive))
                 pr_info("Could not set bit in permissive map\n");
         };
+        // the written permissive map can gain every 64-bit chunk (u32 start + u64 map): keep db->len ahead
+        if (permissive)
+            db->len += (db->p_types.nprim / 64 + 1) * 3 * sizeof(u32);
     } else {
         type = (struct type_datum *)symtab_search(&db->p_types, type_name);
         if (type == NULL) {
@@ -1028,6 +1099,9 @@ static bool set_type_state(struct policydb *db, const char *type_name, bool perm
             pr_info("Could not set bit in permissive map\n");
             return false;
         }
+        // one set bit can add one 64-bit chunk to the written permissive map
+        if (permissive)
+            db->len += 3 * sizeof(u32);
     }
     return true;
 }
@@ -1055,6 +1129,8 @@ static void add_typeattribute_raw(struct policydb *db, struct type_datum *type, 
     struct ebitmap *sattr = flex_array_get(db->type_attr_map_array, type->value - 1);
 #endif
     ebitmap_set_bit(sattr, attr->value - 1, 1);
+    // a set bit can add one 64-bit chunk (u32 start + u64 map) to a written ebitmap: keep db->len ahead
+    db->len += 3 * sizeof(u32);
 
     struct hashtab_node *node;
     struct constraint_node *n;
@@ -1066,6 +1142,7 @@ static void add_typeattribute_raw(struct policydb *db, struct type_datum *type, 
             for (e = n->expr; e; e = e->next) {
                 if (e->expr_type == CEXPR_NAMES && ebitmap_get_bit(&e->type_names->types, attr->value - 1)) {
                     ebitmap_set_bit(&e->names, type->value - 1, 1);
+                    db->len += 3 * sizeof(u32);
                 }
             }
         }
@@ -1079,13 +1156,13 @@ static bool add_typeattribute(struct policydb *db, const char *type, const char 
         pr_info("type %s does not exist\n", type);
         return false;
     } else if (type_d->attribute) {
-        pr_info("type %s is an attribute\n", attr);
+        pr_info("type %s is an attribute\n", type);
         return false;
     }
 
     struct type_datum *attr_d = symtab_search(&db->p_types, attr);
     if (attr_d == NULL) {
-        pr_info("attribute %s does not exist\n", type);
+        pr_info("attribute %s does not exist\n", attr);
         return false;
     } else if (!attr_d->attribute) {
         pr_info("type %s is not an attribute \n", attr);
