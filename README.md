@@ -212,7 +212,9 @@ complete, and fails on a GitHub draft or any file that differs.
 
 Each run (and the weekly upstream run) first removes the build trees of
 earlier runs that failed more than 7 days ago (`rmx_ci.py prune-stages`);
-their logs, records and ZIPs stay.
+their logs, records and ZIPs stay. It then runs the offline tests of the CI
+scripts (`python3 -I rmx3997/ci/test_ci.py`); a failing test fails the run
+before any upstream, host input or build step.
 
 ### Upstream updates
 
