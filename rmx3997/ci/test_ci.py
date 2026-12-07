@@ -1981,7 +1981,8 @@ class MetamoduleCodeFromUpdateJson(unittest.TestCase):
         g = Path(d, 'nomount.git')
         g.mkdir()
         run = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a],
-                                        cwd=g, check=True, capture_output=True, text=True)
+                                        cwd=g, env=upstream.GIT_ENV, check=True, capture_output=True,
+                                        text=True)
         run('init', '-q')
         for i in range(3):
             Path(g, 'f').write_text(str(i))
@@ -2032,7 +2033,7 @@ class MetamoduleReleaseOfTip(unittest.TestCase):
 
     def fork(self, g):
         g.mkdir(parents=True)
-        run = lambda *a: subprocess.run(['git', *self.ID, *a], cwd=g, check=True,
+        run = lambda *a: subprocess.run(['git', *self.ID, *a], cwd=g, env=upstream.GIT_ENV, check=True,
                                         capture_output=True, text=True).stdout.strip()
 
         def commit(path, text):
