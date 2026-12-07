@@ -1539,6 +1539,20 @@ class PruneStages(unittest.TestCase):
             self.assertIn('pruned upstream-6-2: b/out b/work b/tmp b/pycache cfg src', text)
             self.assertIn('2 stage(s) older than 7 days pruned', text)
 
+    def test_tree_below_a_linked_dir_is_kept(self):
+        # upstream-*/b as a symlink: b/out and the other b/ trees resolve
+        # outside the stage and stay
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            elsewhere = self.make(root, 'elsewhere', ['out', 'work'], 10)
+            stage = self.make(root, 'upstream-11-1', [], 10)
+            (stage / 'b').symlink_to(elsewhere)
+            os.utime(stage, (upstream.time.time() - 10 * 86400,) * 2)
+            text = self.run_prune(root)
+            self.assertTrue((elsewhere / 'out/f').is_file())
+            self.assertTrue((elsewhere / 'work/f').is_file())
+            self.assertIn('0 stage(s) older than 7 days pruned', text)
+
     WORKFLOWS = {'run': CI.parents[1] / '.forgejo/workflows/build-rmx3997.yml',
                  'upstream': CI.parents[1] / '.forgejo/workflows/upstream-rmx3997.yml'}
 
