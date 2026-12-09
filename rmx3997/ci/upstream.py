@@ -837,6 +837,18 @@ def open_issues_titled(apiurl, repo, token, title):
         page += 1
 
 
+def inert(text, cell=False):
+    """text as one Markdown code span: upstream commit subjects and conflict
+    details are third-party text, and in the public issue they must not render
+    as mentions, links, images or HTML. The fence is longer than any backtick
+    run inside; in a table cell | is escaped so the row keeps its columns."""
+    text = ' '.join(str(text).split())
+    fence = '`' * (max((len(r) for r in re.findall(r'`+', text)), default=0) + 1)
+    pad = ' ' if text.startswith('`') or text.endswith('`') else ''
+    span = '%s%s%s%s%s' % (fence, pad, text, pad, fence)
+    return span.replace('|', '\\|') if cell else span
+
+
 def cmd_report(a):
     stage = Path(a.stage)
     token = os.environ['TOKEN']
@@ -847,9 +859,9 @@ def cmd_report(a):
     lines += ['| Component | Pinned | Upstream | Result |', '| --- | --- | --- | --- |']
     for r in rows:
         st = r.get('status', 'new' if r.get('new') else 'current')
-        detail = (' - ' + r['detail']) if r.get('detail') else ''
+        detail = (' - ' + inert(r['detail'], cell=True)) if r.get('detail') else ''
         lines.append('| %s | `%s` | `%s` | %s%s |' % (r['name'], r['pin'][:12], r['tip'][:12], st, detail))
-    lines += ['', '**Result:** ' + res]
+    lines += ['', '**Result:** ' + inert(res)]
     rel = cand.get('release') if cand else None
     if res.startswith('PASS'):
         lines.append('Released `%s`: %s/releases/tag/%s (main fast-forwarded `%s`..`%s`).' % (
@@ -860,7 +872,8 @@ def cmd_report(a):
     if cand:
         for c in rows:
             if c.get('commits'):
-                lines += ['', '<details><summary>%s commits</summary>' % c['name'], ''] + c['commits'] + ['', '</details>']
+                lines += ['', '<details><summary>%s commits</summary>' % c['name'], ''] + [
+                    '- ' + inert(x[2:] if x.startswith('- ') else x) for x in c['commits']] + ['', '</details>']
     body = '\n'.join(lines)
     print(body)
     apiurl, repo = a.api.rstrip('/'), a.repo
