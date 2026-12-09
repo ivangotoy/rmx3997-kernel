@@ -5,20 +5,20 @@
       "mode": "lts-merge",
       "url": "https://android.googlesource.com/kernel/common",
       "ref": "android13-5.15-lts",
-      "pin": "f8168587f2fec578fb53950a5b960c50eb7f2ded",
-      "snapshot": "9419f17b69996eff428d36443b2dbca314949b6f"
+      "pin": "cb2c70971551f1ab832c72a3ad5c22e50aaad6c8",
+      "snapshot": "38abc8e17def4f1a4568ce8fc59c206c9390159e"
     },
     "aosp-security": {
       "mode": "security-backports",
       "url": "https://android.googlesource.com/kernel/common",
       "ref": "android13-5.15",
-      "pin": "bd343994e82abd6ccf58c7e99fcdd806f4927f0c"
+      "pin": "d868139a69929ed55462b2e8359dcf1fd5076399"
     },
     "bakasu": {
       "mode": "subtree",
       "url": "https://git.digtvbg.com/ivangotoy/BakaSU",
       "ref": "main",
-      "pin": "469d1107d74fb6081fae08ae1e0e4acc9b71acdc",
+      "pin": "df9edc5115eff092447c3450f810bffa8877b2f0",
       "paths": {
         "kernel/": "drivers/kernelsu/"
       },
