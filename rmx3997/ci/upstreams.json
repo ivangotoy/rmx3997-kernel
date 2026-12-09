@@ -41,7 +41,7 @@
       "note": "third-party subtree, reviewed before it is built: diff the pin..tip range of the mapped files for build-executed files (Makefile, Kbuild, Kconfig $(shell)), absolute-path includes, .incbin and writes outside the subtree, then port by hand and bump the pin; upstream.py verify still checks the vendored files against the pin",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
       "ref": "gki-android13-5.15",
-      "pin": "b6cd638ad7f6580bbd8772ce23c015137f4dc655",
+      "pin": "5ce1171a03e2a165515e119222ad8f22f6d3046b",
       "paths": {
         "kernel_patches/": ""
       },
