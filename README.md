@@ -231,8 +231,13 @@ pushed):
 
 - AOSP LTS: merged as a tree snapshot, like the earlier LTS merges.
 - AOSP security branch: new commits that are not in LTS are cherry-picked.
-- BakaSU, SUSFS, NoMount, Baseband Guard: the upstream diff since the pin is
-  applied with a 3-way merge onto the local files.
+- BakaSU, NoMount (the maintainer's own forks): the upstream diff since the
+  pin is applied with a 3-way merge onto the local files.
+- SUSFS, Baseband Guard (third-party upstreams): never applied automatically.
+  Their diff since the pin is reviewed before it is built (build-executed
+  files such as Makefile, Kbuild and Kconfig, absolute-path includes,
+  `.incbin`), then ported by hand with a pin update.
+  `python3 rmx3997/ci/upstream.py verify` still checks their vendored files.
 - BBRv3, DroidSpaces, ZyC Clang: never applied automatically; they need a
   manual port and a pin update.
 - AnyKernel3: never applied automatically; a new upstream commit needs a

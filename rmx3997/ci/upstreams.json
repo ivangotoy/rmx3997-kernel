@@ -1,5 +1,5 @@
 {
-  "description": "Every upstream the RMX3997 kernel takes code from, with the exact commit it is at. rmx3997/ci/upstream.py checks them weekly; modes lts-merge, security-backports and subtree are applied automatically and released as the next rmx3997-vN when every gate passes; report and release need a manual port. A component that is behind its live upstream and cannot be applied fails the weekly run, and upstream.py fresh fails every build until its pin is current.",
+  "description": "Every upstream the RMX3997 kernel takes code from, with the exact commit it is at. rmx3997/ci/upstream.py checks them weekly; modes lts-merge, security-backports and subtree (AOSP and the owner's own forks) are applied automatically and released as the next rmx3997-vN when every gate passes; report and release need a manual port: the third-party subtrees SUSFS and Baseband Guard are report components, so their changes are reviewed before they are built. A component that is behind its live upstream and cannot be applied fails the weekly run, and upstream.py fresh fails every build until its pin is current.",
   "components": {
     "aosp-lts": {
       "mode": "lts-merge",
@@ -37,7 +37,8 @@
       ]
     },
     "susfs": {
-      "mode": "subtree",
+      "mode": "report",
+      "note": "third-party subtree, reviewed before it is built: diff the pin..tip range of the mapped files for build-executed files (Makefile, Kbuild, Kconfig $(shell)), absolute-path includes, .incbin and writes outside the subtree, then port by hand and bump the pin; upstream.py verify still checks the vendored files against the pin",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
       "ref": "gki-android13-5.15",
       "pin": "b6cd638ad7f6580bbd8772ce23c015137f4dc655",
@@ -77,7 +78,8 @@
       "note": "install the matching NoMount metamodule build with this kernel"
     },
     "baseband-guard": {
-      "mode": "subtree",
+      "mode": "report",
+      "note": "third-party subtree, reviewed before it is built: diff the pin..tip range of the mapped files for build-executed files (Makefile, Kbuild, Kconfig $(shell)), absolute-path includes, .incbin and writes outside the subtree, then port by hand and bump the pin; upstream.py verify still checks the vendored files against the pin",
       "url": "https://github.com/vc-teahouse/Baseband-guard",
       "ref": "main",
       "pin": "48d9fdea643bcb41d204541400e9d8656b97a54f",

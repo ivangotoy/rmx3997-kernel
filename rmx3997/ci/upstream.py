@@ -894,7 +894,9 @@ def cmd_verify(a):
     m = load()
     bad = 0
     for name, c in m['components'].items():
-        if c['mode'] != 'subtree':
+        # every component with vendored paths, report ones included (the
+        # third-party subtrees are reviewed by hand but still vendored)
+        if not c.get('paths'):
             continue
         d = cache(name, c['url'], [c['ref']])
         bad_before = bad

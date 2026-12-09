@@ -945,6 +945,94 @@ class CandidateSecurityCounts(unittest.TestCase):
         self.assertEqual(sec['detail'], '1 applied, 0 already present, 1 carried by the LTS branch')
 
 
+class ThirdPartySubtreesNeedReview(unittest.TestCase):
+    """SUSFS and Baseband Guard are third-party upstreams: with the modes of
+    the tracked upstreams.json, a move there is not applied, built or released
+    by the weekly job; the candidate step stops and names them. Their vendored
+    files are still checked by verify."""
+    ID = ['-c', 'user.name=Made Up', '-c', 'user.email=made-up@example.invalid']
+    NAMES = ('susfs', 'baseband-guard')
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(['git', *a], cwd=cwd, env=upstream.GIT_ENV, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, repo, files):
+        for name, text in files.items():
+            Path(repo, name).parent.mkdir(parents=True, exist_ok=True)
+            Path(repo, name).write_text(text)
+            self.git('add', name, cwd=repo)
+        self.git(*self.ID, 'commit', '-q', '-m', 'made-up', cwd=repo)
+        return self.git('rev-parse', 'HEAD', cwd=repo)
+
+    def setup_world(self, d):
+        """Tracked manifest entries of the two components with local upstreams:
+        pin has the vendored file, tip changes it."""
+        tracked = upstream.load()['components']
+        manifest, rows, caches, local = {'components': {}}, [], {}, {}
+        # files that verify compares exactly (not in local_modified)
+        files = {'susfs': ('kernel_patches/include/linux/susfs.h', 'include/linux/susfs.h'),
+                 'baseband-guard': ('baseband_guard.c', 'security/baseband-guard/baseband_guard.c')}
+        for name in self.NAMES:
+            up = d / name
+            self.git('init', '-q', '-b', 'main', str(up))
+            src, dst = files[name]
+            pin = self.commit(up, {src: 'obj-y += x.o\n'})
+            tip = self.commit(up, {src: 'obj-y += x.o\n$(shell touch /made-up/pwned)\n'})
+            c = dict(tracked[name], url=up.as_uri(), ref='main', pin=pin)
+            manifest['components'][name] = c
+            rows.append({'name': name, 'pin': pin, 'tip': tip, 'new': True})
+            caches[name] = d / (name + '.git')
+            self.git('clone', '-q', '--bare', str(up), str(caches[name]))
+            local[dst] = 'obj-y += x.o\n'
+        return manifest, rows, caches, local
+
+    def test_moved_third_party_subtree_is_blocked_not_applied(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            manifest, rows, caches, local = self.setup_world(d)
+            rmx = d / 'rmx'
+            self.git('init', '-q', '-b', 'main', str(rmx))
+            main = self.commit(rmx, dict(local, **{upstream.MANIFEST: json.dumps(manifest)}))
+            caches['rmx'] = d / 'rmx.git'
+            self.git('clone', '-q', '--bare', str(rmx), str(caches['rmx']))
+            stage = d / 'stage'
+            stage.mkdir()
+            (stage / 'check.json').write_text(json.dumps(rows))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.object(upstream, 'cache', lambda name, *a, **k: caches[name]), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'), \
+                    self.assertRaises(SystemExit) as e:
+                upstream.cmd_candidate(mock.Mock(stage=str(stage), repo_url='made-up', expect_main=main))
+            self.assertEqual(e.exception.code, 1)
+            cand = json.loads((stage / 'candidate.json').read_text())
+            status = {r['name']: r['status'] for r in cand['components']}
+            self.assertEqual(status, {'susfs': 'report', 'baseband-guard': 'report'})
+            self.assertFalse(cand['changed'])
+            self.assertEqual(len(cand['blocked']), 2)
+            for dst, text in local.items():
+                self.assertEqual((stage / 'src' / dst).read_text(), text, dst)
+
+    def test_verify_still_checks_their_vendored_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            manifest, rows, caches, local = self.setup_world(d)
+            tree = d / 'tree'
+            for dst, text in local.items():
+                Path(tree, dst).parent.mkdir(parents=True, exist_ok=True)
+                Path(tree, dst).write_text(text + 'locally changed\n')
+            with mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.object(upstream, 'cache', lambda name, *a, **k: caches[name]), \
+                    mock.patch.object(upstream, 'REPO', tree), \
+                    mock.patch('builtins.print') as p, self.assertRaises(SystemExit):
+                upstream.cmd_verify(mock.Mock())
+            said = '\n'.join(str(c.args[0]) for c in p.call_args_list)
+            for name in self.NAMES:
+                self.assertIn('%s: pin %s NOT verified' % (name, manifest['components'][name]['pin'][:12]), said)
+
+
 class LatestReleaseLookup(unittest.TestCase):
     """The GitHub releases/latest lookup (zyc-clang, check and fresh) repeats a
     transient failure; a rate limit fails at once with a FAIL line."""
@@ -1853,7 +1941,12 @@ class OtherChanges(unittest.TestCase):
             notes = (ws / 'rmx3997/ci/release-notes.md').read_text()
         self.assertIn(' kernel - Linux 5.15.902\n', new_readme)
         self.assertIn('| Kernel | Linux 5.15.902, ', new_readme)
-        self.assertIn(', SUSFS `22222222` (v9.2.0)\n', new_readme)
+        if 'susfs' in auto:
+            self.assertIn(', SUSFS `22222222` (v9.2.0)\n', new_readme)
+        else:
+            # a reviewed (report) component: the job leaves its README line alone
+            self.assertIn(', SUSFS `%s` (' % json.loads((CI / 'upstreams.json').read_text())
+                          ['components']['susfs']['pin'][:8], new_readme)
         self.assertIn(', protocol 92\n', new_readme)
         self.assertIn('| Metamodule support | NoMount protocol 92 (metamodule versionCode 902) |', new_readme)
         self.assertIn('| Module mounting | NoMount, protocol 92 (metamodule versionCode 902) |', notes)
