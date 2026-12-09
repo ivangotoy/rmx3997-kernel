@@ -4,10 +4,11 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 
 ## Changes in this release
 
-- `bakasu` (`main`): `182472c8`..`469d1107`, KSU_VERSION 35580, version name `v4.2.0-rc3-ci24`. SELinux policy patching: the policy length now counts new types, type attributes, permissive types and filename transitions, removing an xperm rule clears its bits, cross-driver xperm ranges are split into per-function rules, the whole filename transition chain is walked before a source type moves, and typeattribute errors name the right type. The throne tracker frees its request when it cannot be queued, and deleting an umount-list path checks its length like an add.
-- `nomount` (`main`): `8b4e21aa`..`e18fd0be` from the owner's fork `ivangotoy/nomount`, still NoMount protocol 23; install the matching metamodule release `v2.3.1-983-df0ce8e-dev-ci12` (versionCode 983), built from the same kernel source. A redirected file reports the backing inode's generation (`FS_IOC_GETVERSION`), answered without opening the backing file. A directory listing goes on reading when a page of real entries was all hidden by rules (FUSE reads one page per call), instead of ending the real entries early; an opaque directory's native view lists its native-file children. The local corrections are kept, including the LSM check on the backing file for every ioctl that is still forwarded to it.
-- `droidspaces` reviewed at `0fbda401`, nothing to take: the carried SysV IPC patch is unchanged, and the range changes only the userspace tool, scripts and device lists.
-- Nothing else changed in the kernel since `rmx3997-v21`.
+- `aosp-lts` (`android13-5.15-lts`): `f8168587`..`cb2c7097`, still Linux 5.15.227. arm64 ptrace keeps `orig_x0` in step with a tracer's change of the first syscall argument, so seccomp, audit and syscall restart see the argument the syscall runs with; the signal code gains a per-task flag that keeps `TIF_NOTIFY_SIGNAL` from interrupting a section; a Bluetooth connection device holds a reference on its HCI device and moves only rfcomm tty children before it goes; qla2xxx target command fixes (driver not built).
+- `aosp-security` (`android13-5.15`): `bd343994`..`d868139a`, 21 fixes not yet in the LTS branch: MGLRU no longer walks page tables through stale stack copies of PUD/PMD entries, DAMON region and quota fixes, an RCU lazy-shrinker budget underflow fix, cfg80211 connect-result length capping and SSID tracking, wrapfd mappings can no longer be executable (wrapfd is not enabled in this kernel), and selftest build fixes.
+- `bakasu` (`main`): `469d1107`..`df9edc51`, KSU_VERSION 35583, version name `v4.2.0-rc3-ci25`. The range changes only the fork's CI; the kernel source is unchanged.
+- `susfs` (`gki-android13-5.15`): `b6cd638a`..`5ce1171a`, still SUSFS v2.4.0, reviewed before the port. The symbol-hiding list takes the new upstream names; the SUSFS sources are unchanged.
+- `nomount` (`main`): `e18fd0be`..`e54edc86` from the owner's fork `ivangotoy/nomount`, still NoMount protocol 23; install the matching metamodule release `v2.3.1-992-17d1c11-dev-ci13` (versionCode 992), built from the same kernel source. A whited-out name is no longer cached as a negative dentry, weak revalidation of a redirected entry returns 0 instead of an error, and a dead rebinding helper is gone. The local corrections are kept.
 
 ## Kernel features
 
@@ -16,7 +17,7 @@ The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum.
 | Base | Linux {version}, Android13-5.15 GKI, KMI 8: AOSP `android13-5.15-lts` plus the `android13-5.15` security fixes that have not reached the LTS branch yet |
 | Compiler | ZyC Clang 18, Full LTO |
 | Root | BakaSU (KernelSU fork, from the `ivangotoy/BakaSU` fork), SUSFS |
-| Module mounting | NoMount, protocol 23 (metamodule versionCode 983) |
+| Module mounting | NoMount, protocol 23 (metamodule versionCode 992) |
 | Security | Clang CFI for the kernel and OEM modules, strong stack protector, Baseband Guard |
 | OEM compatibility | Stock vendor modules load unchanged: OEM security guard, sched_assist, binder strategy, F2FS appboost and compression, ZRAM and HybridSwap |
 | TCP congestion control | BBRv3 (`bbr3`, default) with per-socket context ownership, BBR, BIC, CUBIC, Westwood, HTCP |

@@ -24,7 +24,7 @@ come from Forgejo Actions; see Releases for downloads.
 | Kernel | Linux 5.15.227, Android13-5.15 GKI KMI8 |
 | Compiler | ZyC Clang 18.0.0git (LLVM `3dea0aa8`), Full LTO, strict CFI |
 | Default TCP congestion control | `bbr3` (BBRv3 backport); upstream `bbr` still available |
-| Metamodule support | NoMount protocol 23 (metamodule versionCode 983) |
+| Metamodule support | NoMount protocol 23 (metamodule versionCode 992) |
 
 ## Features
 
@@ -323,6 +323,7 @@ current entry points.
 | `rmx3997-v20` | 5.15.227 | Upstream update: NoMount `8b4e21aa` from the owner fork (metamodule 951): readdir cursors tracked per open directory, freeze protection on the backing filesystem for forwarded writes, fallocate, fiemap, file attributes and O_DIRECT forwarded to the backing file; DroidSpaces reviewed at `7bf4efab` |
 | `rmx3997-v21` | 5.15.227 | BakaSU version name now carries the tag of the pinned commit, `v4.2.0-rc3-ci17` (was `v4.2.0-rc3-ci16`); nothing else changed |
 | `rmx3997-v22` | 5.15.227 | Upstream update: BakaSU `469d1107` (`v4.2.0-rc3-ci24`, SELinux policy patching fixes), NoMount `e18fd0be` from the owner fork (metamodule 983): the backing inode's generation reported without opening the backing file, a listing no longer ends early after a page whose entries were all hidden; DroidSpaces reviewed at `0fbda401` |
+| `rmx3997-v23` | 5.15.227 | Upstream update: `android13-5.15-lts` `cb2c7097` (arm64 ptrace `orig_x0` fix, Bluetooth and qla2xxx fixes), 21 `android13-5.15` security fixes (MGLRU page-table walk, DAMON, RCU, cfg80211), BakaSU `df9edc51` (`v4.2.0-rc3-ci25`), SUSFS v2.4.0 at `5ce1171a` (reviewed; symbol-hiding list update), NoMount `e54edc86` from the owner fork (metamodule 992): whiteout lookups no longer cached, weak revalidation returns 0 |
 
 Earlier development deliveries (baseline, networking, parity, D1, D2, E) are
 recorded in `rmx3997/delivery-provenance.json`.
