@@ -860,7 +860,9 @@ def cmd_report(a):
     for r in rows:
         st = r.get('status', 'new' if r.get('new') else 'current')
         detail = (' - ' + inert(r['detail'], cell=True)) if r.get('detail') else ''
-        lines.append('| %s | `%s` | `%s` | %s%s |' % (r['name'], r['pin'][:12], r['tip'][:12], st, detail))
+        # tip of a release-mode component is a GitHub tag name: third-party text too
+        lines.append('| %s | %s | %s | %s%s |' % (r['name'], inert(r['pin'][:12], cell=True),
+                                                  inert(r['tip'][:12], cell=True), st, detail))
     lines += ['', '**Result:** ' + inert(res)]
     rel = cand.get('release') if cand else None
     if res.startswith('PASS'):

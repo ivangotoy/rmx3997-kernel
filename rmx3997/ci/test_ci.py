@@ -98,7 +98,9 @@ class ReportTextIsInert(unittest.TestCase):
                 'blocked': ['susfs: conflicts: fs/x.c | ' + self.HOSTILE],
                 'components': [{'name': 'susfs', 'mode': 'subtree', 'pin': 'a' * 40, 'tip': 'c' * 40,
                                 'status': 'conflict', 'detail': 'conflicts: fs/x.c | ' + self.HOSTILE,
-                                'commits': ['- 1234567 ' + self.HOSTILE]}]}))
+                                'commits': ['- 1234567 ' + self.HOSTILE]},
+                               {'name': 'zyc-clang', 'mode': 'release', 'pin': 'v1-release',
+                                'tip': '`|@victim`|x', 'status': 'report', 'detail': 'manual'}]}))
             args = mock.Mock(stage=str(stage), api='https://forge.example/api/v1',
                              repo='owner/repo', repo_url='https://forge.example/owner/repo.git',
                              run_url='https://forge.example/run/1')
@@ -136,11 +138,13 @@ class ReportTextIsInert(unittest.TestCase):
         self.assertEqual(plain.count('</details>'), 1)  # only the report's own block end
         self.assertIn('@victim', body)  # the text itself is still reported
 
-    def test_table_row_keeps_four_cells(self):
-        row = [l for l in self.posted_body().splitlines() if l.startswith('| susfs |')]
-        self.assertEqual(len(row), 1)
-        cells = re.split(r'(?<!\\)\|', row[0])[1:-1]
-        self.assertEqual(len(cells), 4, row[0])
+    def test_table_rows_keep_four_cells(self):
+        body = self.posted_body()
+        for name in ('susfs', 'zyc-clang'):
+            row = [l for l in body.splitlines() if l.startswith('| %s |' % name)]
+            self.assertEqual(len(row), 1)
+            cells = re.split(r'(?<!\\)\|', self.outside_code(row[0].replace('\\|', '')))[1:-1]
+            self.assertEqual(len(cells), 4, row[0])
 
 
 class AvbInfoFields(unittest.TestCase):
