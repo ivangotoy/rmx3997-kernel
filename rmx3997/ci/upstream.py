@@ -30,11 +30,11 @@ import argparse
 import base64
 import datetime
 import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -46,14 +46,23 @@ REPO = Path(__file__).resolve().parents[2]
 MANIFEST = 'rmx3997/ci/upstreams.json'
 CACHE = Path.home() / '.cache/rmx3997-ci/upstream'
 ISSUE_TITLE = 'Upstream updates'
-GIT_ENV = dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1',
-               GIT_TERMINAL_PROMPT='0', LC_ALL='C')
 IDENT = ['-c', 'user.name=Ivan Angelov', '-c', 'user.email=ivangotoy@gmail.com']
 
 
-def die(msg):
-    print('FAIL: ' + msg, flush=True)
-    raise SystemExit(1)
+def _load_common():
+    """ci_common.py by path (python3 -I keeps this directory off sys.path),
+    once per process, so rmx_ci.py and upstream.py share one module object."""
+    name = 'rmx3997_ci_common'
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / 'ci_common.py')
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[name])
+    return sys.modules[name]
+
+
+common = _load_common()
+GIT_ENV, TRIES, die, kill_marked, close_response, open_url = (
+    common.GIT_ENV, common.TRIES, common.die, common.kill_marked, common.close_response, common.open_url)
 
 
 # Network git calls get their own deadline instead of only the job timeout.
@@ -63,21 +72,6 @@ GIT_TRANSFER_TIMEOUT = 1800
 # for 60 s, so a stalled remote helper ends itself before the timeout. Not for
 # fetch/push: a large fetch can be quiet while the server packs.
 LS_REMOTE_ENV = {'GIT_HTTP_LOW_SPEED_LIMIT': '1000', 'GIT_HTTP_LOW_SPEED_TIME': '60'}
-
-
-def kill_marked(marker):
-    """SIGKILL every process started with RMX_GIT_CALL=marker in its environment:
-    the timed-out git and the remote helpers it started, which survive git's
-    own death (also when reparented) and stay connected to a stalled server."""
-    entry = ('RMX_GIT_CALL=' + marker).encode()
-    for p in Path('/proc').iterdir():
-        if not p.name.isdigit() or int(p.name) == os.getpid():
-            continue
-        try:
-            if entry in (p / 'environ').read_bytes().split(b'\0'):
-                os.kill(int(p.name), signal.SIGKILL)
-        except OSError:
-            continue
 
 
 def git(*args, cwd=None, check=True, inp=None, env=None, timeout=None):
@@ -130,15 +124,6 @@ def remote_head(url, ref):
     if len(lines) != 1:
         die('ls-remote %s %s returned %d refs' % (url, ref, len(lines)))
     return lines[0].split()[0]
-
-
-def close_response(e):
-    """Close the response an HTTPError carries, so its connection is released
-    now instead of at garbage collection; an error without one is left alone."""
-    try:
-        e.close()
-    except (AttributeError, OSError):
-        pass
 
 
 def latest_release(repo):
@@ -451,47 +436,22 @@ def cmd_refresh_commit(a):
 
 
 # ----------------------------------------------------------------- release
-TRIES = 6
 DISPLAY = {'aosp-lts': 'AOSP `android13-5.15-lts`', 'aosp-security': '`android13-5.15` security branch',
            'bakasu': 'BakaSU', 'susfs': 'SUSFS', 'nomount': 'NoMount',
            'baseband-guard': 'Baseband Guard'}
 
 
-def backoff(retry_after, attempt):
-    try:
-        wait = max(0, min(int(retry_after), 300))
-    except (TypeError, ValueError):
-        wait = 10 * attempt
-    print('HTTP 429, retrying in %d s' % wait, flush=True)
-    time.sleep(wait)
-
-
 def api(method, url, token, data=None):
+    """JSON call with the retry policy of ci_common.open_url (120 s per
+    attempt); an HTTP error answer is returned as (status, None)."""
     body = json.dumps(data).encode() if data is not None else None
-    for attempt in range(1, TRIES + 1):
-        req = urllib.request.Request(url, method=method, data=body,
-                                     headers={'Authorization': 'token ' + token,
-                                              'Content-Type': 'application/json'})
-        try:
-            with urllib.request.urlopen(req, timeout=120) as r:
-                raw = r.read()
-                return r.status, json.loads(raw) if raw else None
-        except urllib.error.HTTPError as e:
-            close_response(e)
-            if e.code == 429 and attempt < TRIES:
-                backoff(e.headers.get('Retry-After'), attempt)
-                continue
-            if method == 'GET' and e.code in (500, 502, 503, 504) and attempt < TRIES:
-                why = 'HTTP %d' % e.code
-            else:
-                return e.code, None
-        except (OSError, http.client.HTTPException) as e:
-            # Repeat only a GET: a POST without an answer may already be applied.
-            why = str(getattr(e, 'reason', None) or e) or type(e).__name__
-            if method != 'GET' or attempt == TRIES:
-                die('%s %s failed: %s' % (method, url.split('?', 1)[0], why))
-        print('%s from %s, retrying in %d s' % (why, url.split('?', 1)[0], 10 * attempt), flush=True)
-        time.sleep(10 * attempt)
+    req = urllib.request.Request(url, method=method, data=body,
+                                 headers={'Authorization': 'token ' + token,
+                                          'Content-Type': 'application/json'})
+    status, raw = open_url(req, timeout=120)
+    if status >= 400:
+        return status, None
+    return status, json.loads(raw) if raw else None
 
 
 def auth(token):
@@ -987,21 +947,6 @@ def cmd_preview(a):
             print('  note: ' + c['note'])
 
 
-class _Scrub:
-    """Keep host paths out of the public job log (tracebacks included)."""
-
-    def __init__(self, stream):
-        self._stream = stream
-
-    def write(self, text):
-        for old, new in ((str(REPO), '.'), (os.path.expanduser('~'), '~')):
-            text = text.replace(old, new)
-        return self._stream.write(text)
-
-    def __getattr__(self, name):
-        return getattr(self._stream, name)
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -1030,5 +975,5 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.stdout, sys.stderr = _Scrub(sys.stdout), _Scrub(sys.stderr)
+    sys.stdout, sys.stderr = common.Scrub(sys.stdout), common.Scrub(sys.stderr)
     main()

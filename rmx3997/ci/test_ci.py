@@ -36,6 +36,25 @@ rmx_ci = load('rmx_ci', 'rmx_ci.py')
 upstream = load('upstream', 'upstream.py')
 
 
+class SharedHelpers(unittest.TestCase):
+    """rmx_ci.py and upstream.py take die, GIT_ENV, kill_marked, the HTTP
+    retry and the log scrubber from one ci_common module object."""
+
+    def test_both_modules_use_the_same_helper_objects(self):
+        self.assertIs(rmx_ci.common, upstream.common)
+        for name in ('die', 'GIT_ENV', 'kill_marked', 'close_response', 'open_url'):
+            self.assertIs(getattr(rmx_ci, name), getattr(upstream, name), name)
+            self.assertIs(getattr(rmx_ci, name), getattr(rmx_ci.common, name), name)
+
+    def test_api_calls_the_shared_retry(self):
+        calls = []
+        record = lambda req, timeout=300: calls.append((req.get_method(), timeout)) or (404, b'made-up')
+        with mock.patch.object(upstream, 'open_url', record):
+            self.assertEqual(upstream.api('GET', 'https://forge.example.invalid/api/v1/x', 'made-up-token'),
+                             (404, None))
+        self.assertEqual(calls, [('GET', 120)])
+
+
 class ReportIssueLookup(unittest.TestCase):
     """The tracking issue must be found even when it is not on the first page."""
 

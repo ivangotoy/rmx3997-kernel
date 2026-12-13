@@ -8,18 +8,16 @@ identified by the SHA-256 pins in host-inputs.json and verified before use.
 """
 import argparse
 import hashlib
-import http.client
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import struct
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -29,13 +27,27 @@ CI = REPO / 'rmx3997/ci'
 PINS = CI / 'host-inputs.json'
 PART_SIZE = 67108864
 PAGE = 4096
-GIT_ENV = dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1',
-               GIT_TERMINAL_PROMPT='0', LC_ALL='C')
 # Stock AnyKernel3 checkout inside the stage; the workflows' "Remove build
 # tree" step and prune-stages remove work/ with it.
 AK3_DIR = 'work/anykernel3'
 # Deadline of each git call of the AnyKernel3 fetch.
 AK3_FETCH_TIMEOUT = 600
+
+
+def _load_common():
+    """ci_common.py by path (python3 -I keeps this directory off sys.path),
+    once per process, so rmx_ci.py and upstream.py share one module object."""
+    name = 'rmx3997_ci_common'
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent / 'ci_common.py')
+        sys.modules[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules[name])
+    return sys.modules[name]
+
+
+common = _load_common()
+GIT_ENV, TRIES, die, kill_marked, close_response, open_url = (
+    common.GIT_ENV, common.TRIES, common.die, common.kill_marked, common.close_response, common.open_url)
 
 
 def sha(path):
@@ -48,11 +60,6 @@ def sha(path):
 
 def expand(p):
     return Path(os.path.expanduser(p))
-
-
-def die(msg):
-    print('FAIL: ' + msg, flush=True)
-    raise SystemExit(1)
 
 
 def host_markers():
@@ -550,21 +557,6 @@ def anykernel_pin():
     return c['url'], c['pin']
 
 
-def kill_marked(marker):
-    """SIGKILL every process started with RMX_GIT_CALL=marker in its environment:
-    a timed-out git and the remote helpers it started, which outlive git and
-    stay connected to a stalled server."""
-    entry = ('RMX_GIT_CALL=' + marker).encode()
-    for p in Path('/proc').iterdir():
-        if not p.name.isdigit() or int(p.name) == os.getpid():
-            continue
-        try:
-            if entry in (p / 'environ').read_bytes().split(b'\0'):
-                os.kill(int(p.name), signal.SIGKILL)
-        except OSError:
-            continue
-
-
 def cmd_anykernel(a):
     """Fetch stock AnyKernel3 at its upstreams.json pin into the stage. The
     workflows run this before the build, so a failed fetch costs no compile."""
@@ -709,55 +701,6 @@ def cmd_prune_stages(a):
 
 
 # ------------------------------------------------------------------ release
-TRIES = 6
-
-
-def close_response(e):
-    """Close the response an HTTPError carries, so its connection is released
-    now instead of at garbage collection; an error without one is left alone."""
-    try:
-        e.close()
-    except (AttributeError, OSError):
-        pass
-
-
-def open_url(req):
-    """urlopen with bounded retry. HTTP 429 is returned before the request is
-    processed, so any method is repeated (Forgejo rate-limits bursts). A
-    connection error, timeout or HTTP 5xx is repeated only for GET: a POST or
-    PATCH may already have been applied. Returns (status, body) for every HTTP
-    answer; a request that gets none fails with a FAIL line."""
-    method, where = req.get_method(), req.full_url.split('?', 1)[0]
-    for attempt in range(1, TRIES + 1):
-        try:
-            with urllib.request.urlopen(req, timeout=300) as r:
-                return r.status, r.read()
-        except urllib.error.HTTPError as e:
-            try:
-                if not (e.code == 429 or (method == 'GET' and e.code in (500, 502, 503, 504))) \
-                        or attempt == TRIES:
-                    try:
-                        return e.code, e.read()
-                    except (OSError, http.client.HTTPException):
-                        # the error body is only a hint; every caller acts on the status
-                        return e.code, b''
-                try:
-                    wait = max(0, min(int(e.headers.get('Retry-After')), 300))
-                except (TypeError, ValueError):
-                    wait = 10 * attempt
-                why = 'HTTP %d' % e.code
-            finally:
-                close_response(e)
-        except (OSError, http.client.HTTPException) as e:
-            # URLError, timeouts and resets are OSError; IncompleteRead is not.
-            why = str(getattr(e, 'reason', None) or e) or type(e).__name__
-            if method != 'GET' or attempt == TRIES:
-                die('%s %s failed: %s' % (method, where, why))
-            wait = 10 * attempt
-        print('%s from %s %s, retrying in %d s' % (why, method, where, wait), flush=True)
-        time.sleep(wait)
-
-
 def api(method, url, token, data=None, ctype='application/json'):
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header('Authorization', 'token ' + token)
@@ -1057,21 +1000,6 @@ def cmd_github_release(a):
           % (tag, rel['id'], len(files), ', '.join(sorted(files))))
 
 
-class _Scrub:
-    """Keep host paths out of the public job log (tracebacks included)."""
-
-    def __init__(self, stream):
-        self._stream = stream
-
-    def write(self, text):
-        for old, new in ((str(REPO), '.'), (os.path.expanduser('~'), '~')):
-            text = text.replace(old, new)
-        return self._stream.write(text)
-
-    def __getattr__(self, name):
-        return getattr(self._stream, name)
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -1115,5 +1043,5 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.stdout, sys.stderr = _Scrub(sys.stdout), _Scrub(sys.stderr)
+    sys.stdout, sys.stderr = common.Scrub(sys.stdout), common.Scrub(sys.stderr)
     main()
