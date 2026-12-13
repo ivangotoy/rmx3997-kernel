@@ -199,7 +199,7 @@ jobs:
             --commit "$(git rev-parse HEAD)" --dist "$RMX_DIST" --run-url "$RUN_URL"
 
       # The GitHub mirror gets git refs from the Forgejo push mirror; this copies
-      # the published release (the same ZIP and checksum) onto the mirrored tag.
+      # the published release (the same ZIP, checksum and signature) onto the mirrored tag.
       # It never creates or moves a tag and never edits an existing release.
       - name: Copy release to GitHub (tag builds only)
         if: forgejo.ref_type == 'tag' && env.RMX_SKIP != '1'
