@@ -1649,6 +1649,84 @@ class BakasuTagFromThisRun(unittest.TestCase):
         self.assertIn('# BakaSU %s.\n' % tip, kbuild)
 
 
+class PreviewTest(unittest.TestCase):
+    """preview names what a port of each moved component would touch, from
+    file:// fixture upstreams, and writes nothing but the fetch caches."""
+    ID = ['-c', 'user.name=Made Up', '-c', 'user.email=made-up@example.invalid']
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(['git', *a], cwd=cwd, env=upstream.GIT_ENV, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, repo, files):
+        for name, text in files.items():
+            Path(repo, name).parent.mkdir(parents=True, exist_ok=True)
+            Path(repo, name).write_text(text)
+            self.git('add', name, cwd=repo)
+        self.git(*self.ID, 'commit', '-q', '-m', 'made-up change', cwd=repo)
+        return self.git('rev-parse', 'HEAD', cwd=repo)
+
+    def preview(self, d, manifest):
+        lines = []
+        with mock.patch.object(upstream, 'CACHE', d / 'cache'), \
+                mock.patch.object(upstream, 'load', return_value=manifest), \
+                mock.patch('builtins.print', lambda *a, **k: lines.append(' '.join(map(str, a)))):
+            upstream.cmd_preview(mock.Mock())
+        return lines
+
+    def test_names_local_modified_and_manual_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            sub, rep, same = d / 'sub', d / 'rep', d / 'same'
+            for r in (sub, rep, same):
+                self.git('init', '-q', '-b', 'main', str(r))
+            pin = self.commit(sub, {'src/a.c': '1\n', 'src/b.c': '1\n', 'docs/x.md': '1\n'})
+            self.commit(sub, {'src/a.c': '2\n', 'src/b.c': '2\n', 'docs/x.md': '2\n', 'patches/p.patch': '2\n'})
+            rpin = self.commit(rep, {'common/one.patch': '1\n'})
+            self.commit(rep, {'common/two.patch': '1\n'})
+            spin = self.commit(same, {'f': '1\n'})
+            before = sorted(p.relative_to(d) for p in d.rglob('*'))
+            lines = self.preview(d, {'components': {
+                'sub': {'mode': 'subtree', 'url': sub.as_uri(), 'ref': 'main', 'pin': pin,
+                        'paths': {'src/': 'drivers/sub/'}, 'local_modified': ['drivers/sub/a.c'],
+                        'manual_paths': ['patches/']},
+                'rep': {'mode': 'report', 'url': rep.as_uri(), 'ref': 'main', 'pin': rpin, 'note': 'by hand'},
+                'same': {'mode': 'report', 'url': same.as_uri(), 'ref': 'main', 'pin': spin},
+                'lts': {'mode': 'lts-merge', 'url': 'file:///nonexistent', 'ref': 'x', 'pin': '0' * 40},
+                'tool': {'mode': 'release', 'github': 'example/none', 'pin': 'v1'}}})
+            after = sorted(p.relative_to(d) for p in d.rglob('*') if 'cache' not in p.parts)
+        self.assertEqual(after, before)
+        text = '\n'.join(lines)
+        self.assertRegex(text, r'sub +1 commit\(s\) %s\.\.' % pin[:12])
+        self.assertIn('vendored files changed: 2 (1 local_modified); outside the vendored paths: 2', text)
+        self.assertIn('local_modified, port by hand: drivers/sub/a.c', text)
+        self.assertIn('manual_paths, port by hand: patches/p.patch', text)
+        self.assertNotIn('drivers/sub/b.c', text)
+        self.assertIn('upstream files changed: 1', text)
+        self.assertIn('note: by hand', text)
+        self.assertRegex(text, r'same +current %s' % spin[:12])
+        self.assertNotIn('lts', text)
+        self.assertNotIn('tool', text)
+
+    def test_bakasu_tip_tag(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            fork = d / 'fork'
+            self.git('init', '-q', '-b', 'main', str(fork))
+            pin = self.commit(fork, {'kernel/a.c': '1\n'})
+            tip = self.commit(fork, {'kernel/a.c': '2\n'})
+            m = {'components': {'bakasu': {'mode': 'subtree', 'url': fork.as_uri(), 'ref': 'main', 'pin': pin,
+                                           'paths': {'kernel/': 'drivers/kernelsu/'}}}}
+            untagged = '\n'.join(self.preview(d, m))
+            self.git('tag', 'v1', pin, cwd=fork)
+            behind = '\n'.join(self.preview(d, m))
+            self.git('tag', 'v2', tip, cwd=fork)
+            tagged = '\n'.join(self.preview(d, m))
+        self.assertIn('tag at tip: none (KSU_TAG_NAME would be none: no tag reaches the tip)', untagged)
+        self.assertIn('tag at tip: none (KSU_TAG_NAME would be v1)', behind)
+        self.assertIn('tag at tip: v2', tagged)
+
+
 class PruneStages(unittest.TestCase):
     """prune-stages removes only the build trees of old run-/upstream- stages."""
 

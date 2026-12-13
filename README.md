@@ -257,6 +257,14 @@ before the build when the fork's `.forgejo/update.json` names a metamodule
 release built from other NoMount kernel source than the new pin: that kernel
 source has no metamodule release yet.
 
+`python3 -I rmx3997/ci/upstream.py preview` shows before a port what each
+moved subtree or report component would touch: the commits since the pin, the
+changed vendored files with the `local_modified` and `manual_paths` ones named
+(those need a hand port), the BakaSU tag at the tip and whether a NoMount
+metamodule release exists for the tip. It only fetches into the upstream
+caches; it changes neither the checkout nor any pin. An AOSP merge conflict
+shows only in the candidate step.
+
 `olddefconfig` may add new symbols; a change to any existing option fails the
 run. The run then picks the next `rmx3997-vN` tag and adds one commit with the
 README History row, the updated pins named in this README and the "Changes in

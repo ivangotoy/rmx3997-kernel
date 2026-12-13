@@ -16,6 +16,10 @@ promote       after every gate passed: fast-forward main to the candidate and
               push the tag, in one atomic push
 report        post the result to the tracking issue
 verify        prove the vendored files equal the pinned upstream blobs
+preview       read-only: for every subtree and report component whose upstream
+              moved, what a port would touch (commits, files against
+              local_modified and manual_paths, the bakasu tag at the tip, the
+              NoMount metamodule release); fetches into the caches only
 
 No branch other than main is ever pushed. Nothing is pushed unless the build,
 every acceptance gate and packaging passed. Nothing is built, tagged or
@@ -921,6 +925,58 @@ def cmd_verify(a):
         die('%d vendored files differ from their pins' % bad)
 
 
+# ----------------------------------------------------------------- preview
+def cmd_preview(a):
+    """What porting each moved subtree or report component would touch, before
+    any stage exists. Writes nothing but the fetch caches; fresh and candidate
+    are unchanged. The AOSP merge and backports are not previewed: their
+    conflicts show only in a trial merge (candidate)."""
+    m = load()
+    for name, c in m['components'].items():
+        if c['mode'] not in ('subtree', 'report'):
+            continue
+        d = cache(name, c['url'], [c['ref']])
+        tip = tip_of(d, c['ref'])
+        if tip == c['pin']:
+            print('%-15s current %s' % (name, tip[:12]), flush=True)
+            continue
+        rng = '%s..%s' % (c['pin'], tip)
+        count = int(out('-C', str(d), 'rev-list', '--count', '--no-merges', rng))
+        print('%-15s %d commit(s) %s..%s (%s)' % (name, count, c['pin'][:12], tip[:12], c['mode']), flush=True)
+        touched = out('-C', str(d), 'diff', '--name-only', c['pin'], tip).splitlines()
+        paths = c.get('paths', {})
+        vendored, local_mod, outside = [], [], 0
+        for p in touched:
+            up = next((u for u in paths if p.startswith(u)), None)
+            if up is None or (c.get('files') and not any(p.startswith(f) for f in c['files'])):
+                outside += 1
+                continue
+            lp = paths[up] + p[len(up):]
+            (local_mod if lp in c.get('local_modified', []) else vendored).append(lp)
+        manual = [p for p in touched if any(p.startswith(x) for x in c.get('manual_paths', []))]
+        if paths:
+            print('  vendored files changed: %d (%d local_modified); outside the vendored paths: %d' % (
+                len(vendored) + len(local_mod), len(local_mod), outside))
+            for lp in local_mod:
+                print('  local_modified, port by hand: ' + lp)
+            for p in manual:
+                print('  manual_paths, port by hand: ' + p)
+        else:
+            print('  upstream files changed: %d' % len(touched))
+        if name == 'bakasu':
+            tags = out('-C', str(d), 'tag', '--points-at', tip).split()
+            last = git('-C', str(d), 'describe', '--tags', '--abbrev=0', tip, check=False).stdout.strip()
+            print('  tag at tip: ' + (', '.join(tags) if tags else 'none (KSU_TAG_NAME would be %s)' %
+                                     (last or 'none: no tag reaches the tip')))
+        if name == 'nomount':
+            try:
+                print('  metamodule: versionCode %d released for this tip' % metamodule_code(tip))
+            except SystemExit:
+                print('  metamodule: no release for this tip yet (see FAIL above)')
+        if c.get('note') and c['mode'] == 'report':
+            print('  note: ' + c['note'])
+
+
 class _Scrub:
     """Keep host paths out of the public job log (tracebacks included)."""
 
@@ -956,10 +1012,11 @@ def main():
     for f in ('--stage', '--api', '--repo', '--repo-url', '--run-url'):
         c.add_argument(f, required=True)
     sub.add_parser('verify')
+    sub.add_parser('preview')
     a = p.parse_args()
     {'check': cmd_check, 'fresh': cmd_fresh, 'candidate': cmd_candidate, 'refresh-commit': cmd_refresh_commit,
      'plan-release': cmd_plan_release, 'promote': cmd_promote, 'report': cmd_report,
-     'verify': cmd_verify}[a.cmd](a)
+     'verify': cmd_verify, 'preview': cmd_preview}[a.cmd](a)
 
 
 if __name__ == '__main__':
