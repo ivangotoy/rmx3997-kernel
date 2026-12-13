@@ -12,6 +12,7 @@ import json
 import os
 import re
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -2345,6 +2346,242 @@ class MetamoduleReleaseOfTip(unittest.TestCase):
         self.assertFalse(committed)
         self.assertTrue(any(l.startswith('FAIL: nomount ') and 'names no release commit' in l
                             for l in lines), lines)
+
+
+class ReleaseGatesOffline(unittest.TestCase):
+    """The release gates (host-input pins, config byte gate, acceptance
+    invariants, OEM CRC gate, struct layout gate, config refresh) run here on
+    made-up inputs; bpftool, pyelftools reads and the host corpus are stubbed."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        p = mock.patch('builtins.print')
+        p.start()
+        self.addCleanup(p.stop)
+
+    def fails(self, fn, *args):
+        with self.assertRaises(SystemExit) as e:
+            fn(*args)
+        self.assertEqual(e.exception.code, 1)
+
+    # --- preflight
+    def preflight_pins(self, count_delta=0, file_sha=None):
+        f = self.d / 'tool'
+        f.write_bytes(b'tool')
+        oem = self.d / 'oem'
+        (oem / 'a').mkdir(parents=True)
+        (oem / 'a/m1.ko').write_bytes(b'one')
+        (oem / 'm2.ko').write_bytes(b'two')
+        (oem / 'notes.txt').write_text('not a module')
+        rows = rmx_ci.oem_manifest([str(oem)])
+        pins = {'files': {'tool': {'path': str(f), 'sha256': file_sha or rmx_ci.sha(f)}},
+                'oem_modules': {'dirs': [str(oem)], 'count': len(rows) + count_delta,
+                                'manifest_sha256': rmx_ci.manifest_digest(rows)}}
+        path = self.d / 'host-inputs.json'
+        path.write_text(json.dumps(pins))
+        return path
+
+    def preflight(self, path, which=lambda t: '/usr/bin/' + t):
+        with mock.patch.object(rmx_ci, 'PINS', path), mock.patch.object(rmx_ci.shutil, 'which', which):
+            rmx_ci.cmd_preflight(mock.Mock())
+
+    def test_preflight_passes_on_matching_inputs(self):
+        self.preflight(self.preflight_pins())
+
+    def test_preflight_fails_on_file_digest(self):
+        self.fails(self.preflight, self.preflight_pins(file_sha='0' * 64))
+
+    def test_preflight_fails_on_oem_count(self):
+        self.fails(self.preflight, self.preflight_pins(count_delta=1))
+
+    def test_preflight_fails_on_missing_tool(self):
+        self.fails(self.preflight, self.preflight_pins(), lambda t: None if t == 'bpftool' else '/x')
+
+    def test_oem_manifest_lists_only_modules(self):
+        self.preflight_pins()
+        rows = rmx_ci.oem_manifest([str(self.d / 'oem')])
+        self.assertEqual([r[0] for r in rows], [str(self.d / 'oem') + '/a/m1.ko', str(self.d / 'oem') + '/m2.ko'])
+
+    # --- config byte gate and refresh
+    def repo_with_config(self, text):
+        (self.d / 'rmx3997/config').mkdir(parents=True)
+        (self.d / 'rmx3997/config/production.config').write_text(text)
+        (self.d / 'out').mkdir()
+
+    def test_config_gate_is_byte_exact(self):
+        self.repo_with_config('CONFIG_A=y\n')
+        with mock.patch.object(rmx_ci, 'REPO', self.d):
+            (self.d / 'out/.config').write_text('CONFIG_A=y\n')
+            rmx_ci.cmd_config(mock.Mock(out=str(self.d / 'out')))
+            (self.d / 'out/.config').write_text('CONFIG_A=y\n\n')
+            self.fails(rmx_ci.cmd_config, mock.Mock(out=str(self.d / 'out')))
+
+    def test_refresh_config_accepts_only_new_symbols(self):
+        old = 'CONFIG_A=y\n# CONFIG_B is not set\n'
+        self.repo_with_config(old)
+        cfg = self.d / 'rmx3997/config/production.config'
+        with mock.patch.object(rmx_ci, 'REPO', self.d):
+            (self.d / 'out/.config').write_text('CONFIG_A=y\nCONFIG_B=y\n')
+            self.fails(rmx_ci.cmd_refresh_config, mock.Mock(out=str(self.d / 'out')))
+            self.assertEqual(cfg.read_text(), old)
+            (self.d / 'out/.config').write_text('CONFIG_A=y\n')
+            self.fails(rmx_ci.cmd_refresh_config, mock.Mock(out=str(self.d / 'out')))
+            self.assertEqual(cfg.read_text(), old)
+            (self.d / 'out/.config').write_text(old + 'CONFIG_C=m\n')
+            rmx_ci.cmd_refresh_config(mock.Mock(out=str(self.d / 'out')))
+            self.assertEqual(cfg.read_text(), old + 'CONFIG_C=m\n')
+
+    # --- acceptance invariants
+    def accept_stage(self, config='CONFIG_REQ=y\n', image=b'kernel', symbols=('needed',)):
+        out = self.d / 'stage/out'
+        (out / 'arch/arm64/boot').mkdir(parents=True, exist_ok=True)
+        (out / '.config').write_text(config)
+        (out / 'arch/arm64/boot/Image').write_bytes(image)
+        (out / 'System.map').write_text(''.join('ffff000000000000 T %s\n' % s for s in symbols))
+        return self.d / 'stage'
+
+    def accept(self, stage, crc='PASS', layout='PASS'):
+        pins = {'required_config': ['CONFIG_REQ=y'], 'forbidden_config': ['CONFIG_BAD=y'],
+                'required_symbols': ['needed'], 'oem_modules': {}}
+        packager = mock.Mock(inspect=mock.Mock(return_value={'release': '5.15.1-test'}))
+        with mock.patch.object(rmx_ci, 'load_pins', return_value=pins), \
+                mock.patch.object(rmx_ci, 'load_packager', return_value=packager), \
+                mock.patch.object(rmx_ci, 'oem_crc_gate', return_value={'status': crc, 'crc_mismatches': []}), \
+                mock.patch.object(rmx_ci, 'layout_gate', return_value={'status': layout, 'failures': []}), \
+                mock.patch.object(rmx_ci, 'host_markers', return_value=[b'/home/builder/']):
+            rmx_ci.cmd_accept(mock.Mock(stage=str(stage)))
+
+    def test_accept_passes_and_records(self):
+        stage = self.accept_stage()
+        self.accept(stage)
+        rec = json.loads((stage / 'acceptance.json').read_text())
+        self.assertEqual((rec['config_invariants'], rec['host_paths_in_Image']), ('PASS', 0))
+
+    def test_accept_fails_on_missing_required_config(self):
+        self.fails(self.accept, self.accept_stage(config='CONFIG_OTHER=y\n'))
+
+    def test_accept_fails_on_forbidden_config(self):
+        self.fails(self.accept, self.accept_stage(config='CONFIG_REQ=y\nCONFIG_BAD=y\n'))
+
+    def test_accept_fails_on_host_path_in_image(self):
+        self.fails(self.accept, self.accept_stage(image=b'x/home/builder/src/y'))
+
+    def test_accept_fails_on_missing_symbol(self):
+        self.fails(self.accept, self.accept_stage(symbols=('other',)))
+
+    def test_accept_fails_on_crc_or_layout_gate(self):
+        self.fails(self.accept, self.accept_stage(), 'FAIL', 'PASS')
+        self.fails(self.accept, self.accept_stage(), 'PASS', 'FAIL')
+        self.assertFalse((self.d / 'stage/acceptance.json').exists())
+
+    # --- OEM module CRC gate
+    def crc_gate(self, versions, known=()):
+        oem = self.d / 'oem'
+        oem.mkdir()
+        for name in versions:
+            (oem / name).write_bytes(b'')
+        out = self.d / 'out'
+        out.mkdir()
+        (out / 'Module.symvers').write_text(
+            '0x00000011\tcore_sym\tvmlinux\tEXPORT_SYMBOL\t\n'
+            '0x00000022\tmod_sym\tdrivers/gki_mod\tEXPORT_SYMBOL_GPL\t\n')
+        pins = {'oem_modules': {'dirs': [str(oem)], 'known_unresolved': [list(k) for k in known]}}
+        with mock.patch.object(rmx_ci, 'read_versions', lambda ko: versions[ko.name]):
+            return rmx_ci.oem_crc_gate(out, pins)
+
+    def test_crc_gate_passes_matching_imports(self):
+        g = self.crc_gate({'a.ko': ({'core_sym': 0x11, 'mod_sym': 0x22, 'oem_sym': 0x99}, set()),
+                           'b.ko': ({}, {'oem_sym'})})
+        self.assertEqual((g['status'], g['imports_checked'], g['crc_mismatches']), ('PASS', 3, []))
+
+    def test_crc_gate_fails_on_vmlinux_mismatch(self):
+        g = self.crc_gate({'a.ko': ({'core_sym': 0x12}, set())})
+        self.assertEqual((g['status'], g['crc_mismatches']), ('FAIL', [['a.ko', 'core_sym']]))
+
+    def test_crc_gate_fails_on_module_mismatch(self):
+        g = self.crc_gate({'a.ko': ({'mod_sym': 0x23}, set())})
+        self.assertEqual(g['status'], 'FAIL')
+
+    def test_crc_gate_unresolved_must_equal_known(self):
+        versions = {'a.ko': ({'gone_sym': 1}, set())}
+        root = self.d
+        self.d = root / 'unknown'
+        self.d.mkdir()
+        self.assertEqual(self.crc_gate(versions)['status'], 'FAIL')
+        self.d = root / 'known'
+        self.d.mkdir()
+        self.assertEqual(self.crc_gate(versions, [('a.ko', 'gone_sym')])['status'], 'PASS')
+
+    # --- struct layout gate
+    @staticmethod
+    def task(*extra):
+        members = [['android_kabi_reserved%d' % i, 512 + 64 * i, 0, 8, 'u64'] for i in range(1, 9)] + list(extra)
+        return [{'size': 1200, 'members': members}]
+
+    def test_guard_slots_are_reserved4_to_8(self):
+        for slot in range(1, 9):
+            hits = rmx_ci.guard_slot_overlaps(self.task(['sysvsem', 512 + 64 * slot, 0, 8, 'struct x']))
+            self.assertEqual(bool(hits), slot >= 4, slot)
+        self.assertEqual(rmx_ci.guard_slot_overlaps(self.task(['flag', 512 + 64 * 4 + 3, 1, 0, 'u8'])),
+                         ['flag overlaps android_kabi_reserved4'])
+
+    def test_member_changes_names_each_move(self):
+        old = [{'size': 16, 'members': [['a', 0, 0, 8, 'long'], ['b', 64, 0, 8, 'long']]}]
+        new = [{'size': 16, 'members': [['a', 0, 0, 8, 'long'], ['c', 64, 3, 0, 'u8']]}]
+        # b and c share offset 8, so their relative order is not part of the contract.
+        self.assertEqual(sorted(rmx_ci.member_changes(old, new)), ['b: @8+8 long -> absent', 'c: absent -> @8+3b u8'])
+
+    def layout(self, stock, built, approved=None):
+        path = self.d / 'layout-approved.json'
+        path.write_text(json.dumps(approved or {'changed': {}, 'removed': []}))
+        pins = {'files': {'stock_btf': {'path': str(self.d / 'stock.btf')}}}
+        with mock.patch.object(rmx_ci, 'LAYOUT_APPROVED', path), \
+                mock.patch.object(rmx_ci, 'built_btf', return_value=self.d / 'built.btf'), \
+                mock.patch.object(rmx_ci, 'btf_layouts',
+                                  lambda p: stock if Path(p).name == 'stock.btf' else built):
+            return rmx_ci.layout_gate(self.d / 'Image', self.d, pins)
+
+    def test_layout_gate_identical_passes(self):
+        lay = {'task_struct': self.task(), 'x': [{'size': 8, 'members': [['a', 0, 0, 8, 'long']]}]}
+        g = self.layout(lay, lay)
+        self.assertEqual((g['status'], g['identical']), ('PASS', 2))
+
+    def test_layout_gate_needs_exact_approval(self):
+        stock = {'task_struct': self.task(), 'x': [{'size': 8, 'members': [['a', 0, 0, 8, 'long']]}]}
+        built = dict(stock, x=[{'size': 16, 'members': [['a', 0, 0, 8, 'long'], ['b', 64, 0, 8, 'long']]}])
+        g = self.layout(stock, built)
+        self.assertEqual(g['status'], 'FAIL')
+        self.assertIn('x: unapproved layout change: b: absent -> @8+8 long', g['failures'])
+        ok = {'changed': {'x': {'sha256': rmx_ci.layout_digest(built['x'])}}, 'removed': []}
+        self.assertEqual(self.layout(stock, built, ok)['status'], 'PASS')
+        stale = {'changed': {'x': {'sha256': '0' * 64}}, 'removed': []}
+        self.assertEqual(self.layout(stock, built, stale)['status'], 'FAIL')
+
+    def test_layout_gate_removed_struct_needs_approval(self):
+        stock = {'task_struct': self.task(), 'gone': [{'size': 8, 'members': []}]}
+        built = {'task_struct': self.task()}
+        self.assertEqual(self.layout(stock, built)['status'], 'FAIL')
+        self.assertEqual(self.layout(stock, built, {'changed': {}, 'removed': ['gone']})['status'], 'PASS')
+
+    def test_layout_gate_fails_on_guard_slot_overlap(self):
+        stock = {'task_struct': self.task()}
+        built = {'task_struct': self.task(['ipc', 512 + 64 * 6, 0, 8, 'struct x'])}
+        ok = {'changed': {'task_struct': {'sha256': rmx_ci.layout_digest(built['task_struct'])}}, 'removed': []}
+        g = self.layout(stock, built, ok)
+        self.assertEqual((g['status'], g['guard_slot_overlaps']),
+                         ('FAIL', ['ipc overlaps android_kabi_reserved6']))
+
+    def test_btf_from_image_finds_the_blob(self):
+        types, strings = b'T' * 64, b'\0' + b's' * 1000064
+        header = struct.pack('<HBBIIIII', 0xeb9f, 1, 0, 24, 0, len(types), len(types), len(strings))
+        blob = header + types + strings
+        # A decoy header with a too small string section is skipped.
+        decoy = struct.pack('<HBBIIIII', 0xeb9f, 1, 0, 24, 0, 8, 8, 16)
+        image = b'\0' * 100 + decoy + b'\0' * 50 + blob + b'tail'
+        self.assertEqual(rmx_ci.btf_from_image(image), blob)
+        self.fails(rmx_ci.btf_from_image, b'\0' * 4096)
 
 
 if __name__ == '__main__':
