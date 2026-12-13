@@ -2491,7 +2491,7 @@ class ReleaseTagRecovery(unittest.TestCase):
     WORKFLOW = CI.parents[1] / '.forgejo/workflows/build-rmx3997.yml'
     STEP = 'Check out an existing tag (release_tag input)'
 
-    def run_step(self, tag, code='404', github_copy='', ref_type='branch'):
+    def run_step(self, tag, code='404', github_copy='', ref_type='branch', body='{}'):
         script = workflow_run(self.WORKFLOW, self.STEP)
         with tempfile.TemporaryDirectory() as d:
             stubs = Path(d, 'stubs')
@@ -2499,7 +2499,7 @@ class ReleaseTagRecovery(unittest.TestCase):
             Path(stubs, 'curl').write_text(
                 '#!/bin/sh\necho "curl $*" >> "$CALLS"\nout=\n'
                 'while [ $# -gt 0 ]; do [ "$1" = -o ] && { out=$2; shift; }; shift; done\n'
-                '[ -n "$out" ] && printf %s "{}" > "$out"\nprintf %s "$STUB_CODE"\n')
+                '[ -n "$out" ] && printf %s "$STUB_BODY" > "$out"\nprintf %s "$STUB_CODE"\n')
             Path(stubs, 'git').write_text(
                 '#!/bin/sh\necho "git $* auth=${GIT_CONFIG_VALUE_0:+set}" >> "$CALLS"\n'
                 '[ "$1" = rev-parse ] && echo cccccccccccccccccccccccccccccccccccccccc\nexit 0\n')
@@ -2512,7 +2512,7 @@ class ReleaseTagRecovery(unittest.TestCase):
             r = subprocess.run(['bash', '-c', script], capture_output=True, text=True, cwd=d, env={
                 'PATH': '%s:/usr/bin:/bin' % stubs, 'FORGEJO_API_URL': 'https://forge.example.invalid/api/v1',
                 'FORGEJO_SERVER_URL': 'https://forge.example.invalid', 'FORGEJO_REPOSITORY': 'o/r',
-                'FORGEJO_ENV': str(env_file), 'CALLS': str(calls), 'STUB_CODE': code,
+                'FORGEJO_ENV': str(env_file), 'CALLS': str(calls), 'STUB_CODE': code, 'STUB_BODY': body,
                 'TOKEN': 'made-up-token', 'RELEASE_TAG_INPUT': tag, 'GITHUB_COPY_INPUT': github_copy,
                 'EVENT_REF_TYPE': ref_type})
             return r.returncode, r.stdout + r.stderr, env_file.read_text(), calls.read_text()
@@ -2538,7 +2538,9 @@ class ReleaseTagRecovery(unittest.TestCase):
             'release_tag must be an rmx3997-vN tag': dict(tag='rmx3997-v1;x'),
             'needs a dispatch on a branch and no github_release_tag': dict(tag='rmx3997-v99', github_copy='rmx3997-v99'),
             'needs a dispatch on a branch': dict(tag='rmx3997-v99', ref_type='tag'),
-            'already has a release or an unpublished draft': dict(tag='rmx3997-v99', code='200'),
+            'already has a release; nothing to recover': dict(tag='rmx3997-v99', code='200', body='{"draft": false}'),
+            'has an unpublished draft release; publish or delete it': dict(tag='rmx3997-v99', code='200',
+                                                                          body='{"draft": true}'),
             'release lookup returned HTTP 500': dict(tag='rmx3997-v99', code='500'),
         }
         for want, kw in cases.items():
@@ -2548,6 +2550,13 @@ class ReleaseTagRecovery(unittest.TestCase):
                 self.assertIn('FAIL: ', out)
                 self.assertIn(want, out)
                 self.assertNotIn('git fetch', calls)
+
+    @unittest.skipUnless(WORKFLOW.exists(), 'workflows not in this tree')
+    def test_runs_right_after_checkout(self):
+        # before the GitHub copy steps, so release_tag with github_release_tag
+        # fails before anything is copied
+        names = [l for l in self.WORKFLOW.read_text().splitlines() if l.startswith('      - name: ')]
+        self.assertEqual(names[:2], ['      - name: Checkout', '      - name: ' + self.STEP])
 
     @unittest.skipUnless(WORKFLOW.exists(), 'workflows not in this tree')
     def test_bind_step_takes_the_tag_commit(self):

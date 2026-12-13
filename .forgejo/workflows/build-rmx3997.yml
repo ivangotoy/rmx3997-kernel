@@ -60,31 +60,6 @@ jobs:
           git checkout -q --detach FETCH_HEAD
           echo "checked out $(git rev-parse HEAD)"
 
-      # Recovery for a tag whose Forgejo release exists but whose GitHub copy
-      # failed: github_release_tag skips the build and runs only the copy.
-      # Only constants are written to FORGEJO_ENV; the tag is read from the
-      # input again by the copy step.
-      - name: GitHub copy only (github_release_tag input)
-        env:
-          RELEASE_TAG_INPUT: ${{ inputs.github_release_tag }}
-        run: |
-          set -Eeuo pipefail
-          [ -n "$RELEASE_TAG_INPUT" ] || exit 0
-          if ! [[ "$RELEASE_TAG_INPUT" =~ ^rmx3997-v[0-9]+$ ]]; then
-            echo 'FAIL: github_release_tag must be an rmx3997-vN tag'; exit 1
-          fi
-          echo "GitHub copy only for $RELEASE_TAG_INPUT; no build"
-          printf 'RMX_SKIP=1\nRMX_GH_ONLY=1\n' >> "$FORGEJO_ENV"
-
-      - name: Copy an existing release to GitHub (github_release_tag input)
-        if: env.RMX_GH_ONLY == '1'
-        env:
-          GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
-          RELEASE_TAG_INPUT: ${{ inputs.github_release_tag }}
-        run: |
-          python3 -I rmx3997/ci/rmx_ci.py github-release --forgejo-api "$FORGEJO_API_URL" \
-            --repo "$FORGEJO_REPOSITORY" --github-repo ivangotoy/rmx3997-kernel --tag "$RELEASE_TAG_INPUT"
-
       # Recovery for a tag that exists without a release: its tag run failed
       # after the tag was pushed (an upstream pin moved before the run started,
       # or the weekly job's release step failed after it pushed the tag). The
@@ -116,7 +91,12 @@ jobs:
             "$FORGEJO_API_URL/repos/$FORGEJO_REPOSITORY/releases/tags/$RELEASE_TAG_INPUT")
           case "$code" in
             404) ;;
-            200) echo "FAIL: $RELEASE_TAG_INPUT already has a release or an unpublished draft; nothing to recover"; exit 1 ;;
+            200) if python3 -I -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])).get("draft") is not True)' .git/release-lookup.json 2>/dev/null; then
+                   echo "FAIL: $RELEASE_TAG_INPUT has an unpublished draft release; publish or delete it on the server, then run again"
+                 else
+                   echo "FAIL: $RELEASE_TAG_INPUT already has a release; nothing to recover"
+                 fi
+                 exit 1 ;;
             *) echo "FAIL: release lookup returned HTTP $code"; exit 1 ;;
           esac
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
@@ -126,6 +106,31 @@ jobs:
           git checkout -q --detach "refs/tags/$RELEASE_TAG_INPUT^{commit}"
           echo "no release for $RELEASE_TAG_INPUT; building it at $(git rev-parse HEAD)"
           echo 'RMX_RESCUE=1' >> "$FORGEJO_ENV"
+
+      # Recovery for a tag whose Forgejo release exists but whose GitHub copy
+      # failed: github_release_tag skips the build and runs only the copy.
+      # Only constants are written to FORGEJO_ENV; the tag is read from the
+      # input again by the copy step.
+      - name: GitHub copy only (github_release_tag input)
+        env:
+          RELEASE_TAG_INPUT: ${{ inputs.github_release_tag }}
+        run: |
+          set -Eeuo pipefail
+          [ -n "$RELEASE_TAG_INPUT" ] || exit 0
+          if ! [[ "$RELEASE_TAG_INPUT" =~ ^rmx3997-v[0-9]+$ ]]; then
+            echo 'FAIL: github_release_tag must be an rmx3997-vN tag'; exit 1
+          fi
+          echo "GitHub copy only for $RELEASE_TAG_INPUT; no build"
+          printf 'RMX_SKIP=1\nRMX_GH_ONLY=1\n' >> "$FORGEJO_ENV"
+
+      - name: Copy an existing release to GitHub (github_release_tag input)
+        if: env.RMX_GH_ONLY == '1'
+        env:
+          GH_RELEASE_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          RELEASE_TAG_INPUT: ${{ inputs.github_release_tag }}
+        run: |
+          python3 -I rmx3997/ci/rmx_ci.py github-release --forgejo-api "$FORGEJO_API_URL" \
+            --repo "$FORGEJO_REPOSITORY" --github-repo ivangotoy/rmx3997-kernel --tag "$RELEASE_TAG_INPUT"
 
       # The upstream job pushes its tag with the job token, which does not start
       # workflows, and publishes the release in the same run. Both workflows
