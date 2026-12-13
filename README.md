@@ -219,8 +219,8 @@ their logs, records and ZIPs stay. It then runs the offline tests of the CI
 scripts (`python3 -I rmx3997/ci/test_ci.py`); a failing test fails the run
 before any upstream, host input or build step.
 
-To run the same checks locally from the top of a checkout (no host inputs,
-network or build needed):
+To run the same checks locally from the top of a checkout (no host inputs
+or build needed):
 
 ```sh
 python3 -I rmx3997/ci/test_ci.py
