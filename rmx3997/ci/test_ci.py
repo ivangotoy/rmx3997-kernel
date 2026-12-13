@@ -620,6 +620,21 @@ def run_release(server):
     return code, '\n'.join(str(c[0][0]) for c in p.call_args_list)
 
 
+class ReleaseBodyNamesZipDigest(unittest.TestCase):
+    """The release body names the SHA-256 of the ZIP it is published with."""
+
+    def test_body_has_the_zip_sha256(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage = Path(d)
+            dist = stage / 'dist'
+            dist.mkdir()
+            (dist / 'RMX3997-kernel-5.15.0-v99.zip').write_bytes(b'made-up zip')
+            (dist / 'RMX3997-kernel-5.15.0-v99.zip.sha256').write_text('00  x\n')
+            (stage / 'acceptance.json').write_text(json.dumps({'identity': {'release': '5.15.0-made-up'}}))
+            body = rmx_ci.release_body('rmx3997-v99', 'c' * 40, dist)
+        self.assertIn('ZIP SHA-256: `%s`' % hashlib.sha256(b'made-up zip').hexdigest(), body)
+
+
 class ReleaseDownloadIsAnonymous(unittest.TestCase):
     """The job token goes to the API only, never to the download route."""
 
@@ -2000,7 +2015,7 @@ class OtherChanges(unittest.TestCase):
         self.assertIn('- Other changes on main since the previous release:\n'
                       '  - fs: hand-landed fix {{1}}\n  - upstream: nomount 1111..2222\n\n## Kernel', text)
         self.assertNotIn('record pins', text)
-        self.assertIn('fs: hand-landed fix {1}', text.format(kernel='k', version='v', commit='c'))
+        self.assertIn('fs: hand-landed fix {1}', text.format(kernel='k', version='v', commit='c', zip_sha256='s'))
 
     def test_plan_release_updates_the_susfs_feature_line_only(self):
         notes = 'Kernel {kernel}\n\n## Changes in this release\n\n- old\n\n## Kernel features\n'
@@ -2090,7 +2105,7 @@ class OtherChanges(unittest.TestCase):
         self.assertIn('| Module mounting | NoMount, protocol 92 (metamodule versionCode 902) |', notes)
         for rnd in (1, 2):
             self.assertIn('| `rmx3997-v%d` | 5.15.90%d | Upstream update: ' % (last + rnd, rnd), new_readme)
-        notes.format(kernel='k', version='v', commit='c')
+        notes.format(kernel='k', version='v', commit='c', zip_sha256='s')
 
 
     def test_plan_release_names_a_hand_landed_linux_update(self):

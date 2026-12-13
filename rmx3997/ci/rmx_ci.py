@@ -720,7 +720,8 @@ def release_body(tag, commit, dist):
         die('expected one release ZIP in dist')
     kernel = json.loads((dist.parent / 'acceptance.json').read_text())['identity']['release']
     text = (REPO / 'rmx3997/ci/release-notes.md').read_text()
-    return text.format(kernel=kernel, version=kernel.split('-')[0], commit=commit[:12])
+    return text.format(kernel=kernel, version=kernel.split('-')[0], commit=commit[:12],
+                       zip_sha256=sha(dist / zips[0]))
 
 
 def cmd_release(a):

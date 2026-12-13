@@ -693,7 +693,7 @@ def cmd_plan_release(a):
         rep = lambda x: x.group(1) + nomount[0] + x.group(2) + str(nomount[1]) + x.group(3)
         readme = sub_once(readme, NOMOUNT_ROWS[0][1], rep, 'README metamodule row')
         notes = sub_once(notes, NOMOUNT_ROWS[1][1], rep, 'release-notes metamodule row')
-    notes.format(kernel='k', version='v', commit='c')
+    notes.format(kernel='k', version='v', commit='c', zip_sha256='s')
     (ws / 'README.md').write_text(readme)
     notes_path.write_text(notes)
     git('add', 'README.md', 'rmx3997/ci/release-notes.md', cwd=ws)
