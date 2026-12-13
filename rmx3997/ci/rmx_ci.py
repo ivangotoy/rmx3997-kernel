@@ -135,6 +135,16 @@ def signing_problem(pins):
     return None
 
 
+def sandbox_problem(pins):
+    """Why make cannot run in rmx3997/ci/sandbox.sh on this host, or None: the
+    wrapper must start (bubblewrap, user namespaces) and the release signing
+    key must not be reachable inside it."""
+    probe = ['bash', str(CI / 'sandbox.sh'), '--ro', str(REPO), '--',
+             '/usr/bin/test', '!', '-e', str(signing_key(pins))]
+    r = subprocess.run(probe, cwd=REPO, capture_output=True)
+    return None if not r.returncode else 'build sandbox: probe failed (exit %d)' % r.returncode
+
+
 def load_pins():
     return json.loads(PINS.read_text())
 
@@ -207,10 +217,15 @@ def cmd_preflight(a):
         bad.append('ssh-keygen: not installed (release signing)')
     else:
         bad += [x for x in [signing_problem(pins)] if x]
+    if not shutil.which('bwrap'):
+        bad.append('bwrap: not installed (build sandbox)')
+    else:
+        bad += [x for x in [sandbox_problem(pins)] if x]
     if bad:
         die('host inputs: ' + '; '.join(bad))
     print('host inputs: %d pinned files, %d toolchain trees and %d OEM modules verified; '
-          'release signing key signs and verifies' % (len(pins['files']), len(pins.get('trees', {})), len(rows)))
+          'release signing key signs and verifies; build sandbox starts' % (
+              len(pins['files']), len(pins.get('trees', {})), len(rows)))
 
 
 def cmd_record_pins(a):

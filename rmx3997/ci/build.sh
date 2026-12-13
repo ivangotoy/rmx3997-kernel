@@ -5,7 +5,8 @@
 # deliveries, with host-local paths taken from host-inputs.json roots.
 # The build runs in a systemd user scope (MemoryHigh=12G, MemoryMax=16G)
 # under rmx3997/development/resource-guard.py, which aborts the whole build
-# before host memory or swap is exhausted.
+# before host memory or swap is exhausted; make itself runs in the
+# rmx3997/ci/sandbox.sh bubblewrap sandbox.
 set -Eeuo pipefail
 
 STAGE=${1:?usage: build.sh STAGE}
@@ -44,7 +45,7 @@ while :; do
   sleep 30
 done
 
-mkdir -p "$OUT" "$STAGE/tmp"
+mkdir -p "$OUT" "$STAGE/tmp" "$STAGE/pycache"
 export BRANCH=android13-5.15 KMI_GENERATION=8 LC_ALL=C TZ=UTC
 export KBUILD_BUILD_HOST=build-host KBUILD_BUILD_USER=build-user KBUILD_BUILD_VERSION=1
 export KBUILD_BUILD_TIMESTAMP='Tue Oct 13 20:28:27 UTC 2026' SOURCE_DATE_EPOCH=1791923307
@@ -63,6 +64,11 @@ MAKEVARS=(-C "$SRC" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1
   CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
   HOSTCC="$HOSTCLANG/bin/clang" HOSTCXX="$HOSTCLANG/bin/clang++"
   PAHOLE="$BT/bin/pahole" LD="$ZYC/bin/ld.lld --threads=1")
+# make runs in rmx3997/ci/sandbox.sh: only the source tree and the toolchain
+# inputs (read-only) and the stage's out/, tmp/ and pycache/ (writable) are
+# reachable; no home directory, credentials, docker socket or network.
+SANDBOX=(bash rmx3997/ci/sandbox.sh --ro "$SRC" --ro "$ZYC" --ro "$HOSTCLANG" --ro "$BT" --ro "$SYSROOT"
+  --rw "$OUT" --rw "$STAGE/tmp" --rw "$STAGE/pycache" --)
 
 {
   echo "clang: $("$ZYC/bin/clang" --version | head -1)"
@@ -73,7 +79,7 @@ MAKEVARS=(-C "$SRC" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1
 } | tee "$STAGE/toolchain.txt"
 
 cp rmx3997/config/production.config "$OUT/.config"
-make "${MAKEVARS[@]}" olddefconfig > "$STAGE/olddefconfig.log" 2>&1
+"${SANDBOX[@]}" make "${MAKEVARS[@]}" olddefconfig > "$STAGE/olddefconfig.log" 2>&1
 if [ "${RMX_REFRESH_CONFIG:-0}" = 1 ]; then
   # Upstream candidates: accept olddefconfig when it only adds new symbols.
   python3 -I rmx3997/ci/rmx_ci.py refresh-config --out "$OUT"
@@ -87,7 +93,7 @@ systemd-run --user --scope --quiet --collect \
   -p MemoryHigh=12G -p MemoryMax=16G -p MemorySwapMax=24G -- \
   python3 -I rmx3997/development/resource-guard.py \
     --log "$STAGE/build.log" --result "$STAGE/build-execution.json" -- \
-    make "${MAKEVARS[@]}" -j"$JOBS" Image modules
+    "${SANDBOX[@]}" make "${MAKEVARS[@]}" -j"$JOBS" Image modules
 rc=$?
 set -e
 # --- build summary (exercised by rmx3997/ci/test_ci.py)

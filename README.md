@@ -125,6 +125,12 @@ zram driver.
 reproduce it byte for byte. `rmx3997/ci/build.sh STAGE` is the build: ZyC Clang
 18 with LLD, Full LTO, `-j16` inside a systemd scope (MemoryHigh 12G,
 MemoryMax 16G) under a resource guard that aborts before host memory runs out.
+`make` itself runs in a bubblewrap sandbox (`rmx3997/ci/sandbox.sh`): only
+`/usr`, `/etc`, the source tree and the toolchain inputs (read-only) and the
+build output directories (writable) exist inside; the home directory and its
+credentials and keys, the docker and D-Bus sockets, the network and other
+processes are not reachable, and the environment holds only the build
+variables.
 
 The toolchain, pahole, the whole host Clang r450784e, NDK r23 sysroot and
 kernel-build-tools trees (every file and symlink below them) and the stock OEM
@@ -187,7 +193,9 @@ One run does the following, and any failed gate fails the run:
 2. Verifies the host-local inputs against `rmx3997/ci/host-inputs.json`: ZyC
    Clang 18 and LLD, the host Clang and pahole, the whole host Clang r450784e,
    NDK r23 sysroot and kernel-build-tools trees, the stock OEM module corpus
-   (489 files). None of these are in the repository.
+   (489 files). None of these are in the repository. It also checks that the
+   release signing key matches `rmx3997/ci/release-signers` and signs, and
+   that the build sandbox starts and cannot reach that key.
 3. Freshness gate (`python3 -I rmx3997/ci/upstream.py fresh`): compares every pin
    in `rmx3997/ci/upstreams.json` with the live head of its upstream and prints
    one line per component. A pin that is behind, or a lookup that fails, fails

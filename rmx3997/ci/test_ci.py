@@ -192,6 +192,54 @@ class AvbInfoFields(unittest.TestCase):
         self.assertEqual(rmx_ci.avb_field(r'Salt:\s+([0-9a-f]+)', '    Salt: abc1\n', 'salt'), 'abc1')
 
 
+class BuildSandbox(unittest.TestCase):
+    """build.sh runs both make calls through sandbox.sh, and sandbox.sh hands
+    bubblewrap a cleared environment, no home or /run, and the named paths
+    only (a stub bwrap records its argv)."""
+
+    def test_every_make_call_in_build_sh_is_sandboxed(self):
+        lines = [l for l in (CI / 'build.sh').read_text().splitlines()
+                 if re.search(r'\bmake "\$\{MAKEVARS\[@\]\}"', l)]
+        self.assertEqual(len(lines), 2, lines)
+        for l in lines:
+            self.assertIn('"${SANDBOX[@]}" make "${MAKEVARS[@]}"', l)
+        text = (CI / 'build.sh').read_text()
+        decl = text[text.index('SANDBOX=('):text.index('--)', text.index('SANDBOX=(')) + 3]
+        self.assertNotIn('$HOME', decl)
+        self.assertNotIn('--rw "$STAGE"', decl)
+
+    def test_wrapper_argv(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d).resolve()
+            stub = d / 'bin'
+            stub.mkdir()
+            (stub / 'bwrap').write_text('#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done > "$ARGV_OUT"\n')
+            (stub / 'bwrap').chmod(0o755)
+            (d / 'src').mkdir()
+            (d / 'src/out').mkdir()
+            env = {'PATH': '%s:/usr/bin:/bin' % stub, 'ARGV_OUT': str(d / 'argv'), 'HOME': str(d),
+                   'RELEASE_TOKEN': 'made-up-token', 'KCFLAGS': ' -Dmade_up', 'TMPDIR': str(d)}
+            r = subprocess.run(['bash', str(CI / 'sandbox.sh'), '--rw', str(d / 'src/out'), '--ro', str(d / 'src'),
+                                '--', 'make', '-C', 'x'], cwd=d / 'src', env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            argv = (d / 'argv').read_text().splitlines()
+            bad = subprocess.run(['bash', str(CI / 'sandbox.sh'), '--ro', str(d / 'missing'), '--', 'true'],
+                                 env=env, capture_output=True, text=True)
+        for flag in ('--unshare-all', '--clearenv', '--die-with-parent', '--new-session'):
+            self.assertIn(flag, argv)
+        self.assertEqual(argv[-4:], ['--', 'make', '-C', 'x'])
+        joined = '\n'.join(argv)
+        self.assertNotIn('made-up-token', joined)
+        self.assertNotIn('/run', joined)
+        self.assertIn('--setenv\nKCFLAGS\n -Dmade_up', joined)
+        self.assertIn('--setenv\nHOME\n/nonexistent-home', joined)
+        binds = [(argv[i], argv[i + 1]) for i, a in enumerate(argv) if a in ('--bind', '--ro-bind')]
+        self.assertEqual([b for b in binds if b[1].startswith(str(d))],
+                         [('--ro-bind', str(d / 'src')), ('--bind', str(d / 'src/out'))])
+        self.assertNotIn(str(d), [b[1] for b in binds])
+        self.assertEqual(bad.returncode, 71)
+
+
 class BuildSummary(unittest.TestCase):
     """build.sh keeps the build exit code and log tail when no execution record exists."""
 
@@ -2611,8 +2659,16 @@ class ReleaseGatesOffline(unittest.TestCase):
 
     def preflight(self, path, which=lambda t: '/usr/bin/' + t):
         with mock.patch.object(rmx_ci, 'PINS', path), mock.patch.object(rmx_ci.shutil, 'which', which), \
-                mock.patch.object(rmx_ci, 'SIGNERS', self.signers):
+                mock.patch.object(rmx_ci, 'SIGNERS', self.signers), \
+                mock.patch.object(rmx_ci, 'sandbox_problem', lambda pins: self.sandbox):
             rmx_ci.cmd_preflight(mock.Mock())
+
+    sandbox = None
+
+    def test_preflight_fails_when_the_build_sandbox_does_not_start(self):
+        path = self.preflight_pins()
+        self.sandbox = 'build sandbox: probe failed (exit 71)'
+        self.fails(self.preflight, path)
 
     def test_preflight_fails_on_missing_signing_key(self):
         path = self.preflight_pins()
