@@ -235,6 +235,16 @@ copy (`rmx_ci.py github-release`), without building. It uploads only missing
 files to an existing GitHub release, changes nothing when the copy is already
 complete, and fails on a GitHub draft or any file that differs.
 
+If a `rmx3997-vN` tag exists but has no release (its tag run failed, for
+example because an upstream moved before the run started, or the weekly job
+pushed the tag and then failed to release it), a manual dispatch on `main`
+with `release_tag` set to that tag recovers it: the run checks out the tag's
+commit, runs every gate except the freshness gate (a tag is a fixed commit;
+an upstream that moved since is taken by the next weekly run), and publishes the release and its GitHub copy like a tag run.
+It fails if the tag already has a release or a draft, if the name is not an
+`rmx3997-vN` tag, or if `github_release_tag` is also set. Tags are never
+pushed again: GitHub keeps `rmx3997-v*` tags as they are.
+
 Each run (and the weekly upstream run) first removes the build trees of
 earlier runs that failed more than 7 days ago (`rmx_ci.py prune-stages`);
 their logs, records and ZIPs stay. It then runs the offline tests of the CI

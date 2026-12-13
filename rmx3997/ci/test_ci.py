@@ -2476,6 +2476,120 @@ class SkipReleasedTag(unittest.TestCase):
                 self.assertNotIn('Traceback', out)
 
 
+def workflow_step(path, step):
+    """The lines of one workflow step, from its name to the next step."""
+    lines = path.read_text().splitlines()
+    i = lines.index('      - name: ' + step)
+    end = next((j for j in range(i + 1, len(lines)) if lines[j].startswith('      - name: ')), len(lines))
+    return lines[i:end]
+
+
+class ReleaseTagRecovery(unittest.TestCase):
+    """build workflow release_tag: an existing rmx3997-vN tag without a release
+    is checked out and built with every gate but the freshness gate, then
+    published like a tag run; any other state fails before the build."""
+    WORKFLOW = CI.parents[1] / '.forgejo/workflows/build-rmx3997.yml'
+    STEP = 'Check out an existing tag (release_tag input)'
+
+    def run_step(self, tag, code='404', github_copy='', ref_type='branch'):
+        script = workflow_run(self.WORKFLOW, self.STEP)
+        with tempfile.TemporaryDirectory() as d:
+            stubs = Path(d, 'stubs')
+            stubs.mkdir()
+            Path(stubs, 'curl').write_text(
+                '#!/bin/sh\necho "curl $*" >> "$CALLS"\nout=\n'
+                'while [ $# -gt 0 ]; do [ "$1" = -o ] && { out=$2; shift; }; shift; done\n'
+                '[ -n "$out" ] && printf %s "{}" > "$out"\nprintf %s "$STUB_CODE"\n')
+            Path(stubs, 'git').write_text(
+                '#!/bin/sh\necho "git $* auth=${GIT_CONFIG_VALUE_0:+set}" >> "$CALLS"\n'
+                '[ "$1" = rev-parse ] && echo cccccccccccccccccccccccccccccccccccccccc\nexit 0\n')
+            for s in ('curl', 'git'):
+                Path(stubs, s).chmod(0o755)
+            Path(d, '.git').mkdir()
+            env_file, calls = Path(d, 'forgejo.env'), Path(d, 'calls')
+            env_file.write_text('')
+            calls.write_text('')
+            r = subprocess.run(['bash', '-c', script], capture_output=True, text=True, cwd=d, env={
+                'PATH': '%s:/usr/bin:/bin' % stubs, 'FORGEJO_API_URL': 'https://forge.example.invalid/api/v1',
+                'FORGEJO_SERVER_URL': 'https://forge.example.invalid', 'FORGEJO_REPOSITORY': 'o/r',
+                'FORGEJO_ENV': str(env_file), 'CALLS': str(calls), 'STUB_CODE': code,
+                'TOKEN': 'made-up-token', 'RELEASE_TAG_INPUT': tag, 'GITHUB_COPY_INPUT': github_copy,
+                'EVENT_REF_TYPE': ref_type})
+            return r.returncode, r.stdout + r.stderr, env_file.read_text(), calls.read_text()
+
+    @unittest.skipUnless(WORKFLOW.exists(), 'workflows not in this tree')
+    def test_no_input_does_nothing(self):
+        rc, out, env, calls = self.run_step('')
+        self.assertEqual((rc, env, calls), (0, '', ''), out)
+
+    @unittest.skipUnless(WORKFLOW.exists(), 'workflows not in this tree')
+    def test_tag_without_release_is_checked_out(self):
+        rc, out, env, calls = self.run_step('rmx3997-v99')
+        self.assertEqual((rc, env), (0, 'RMX_RESCUE=1\n'), out)
+        self.assertIn('git fetch -q --depth 1 --no-tags https://forge.example.invalid/o/r.git '
+                      '+refs/tags/rmx3997-v99:refs/tags/rmx3997-v99 auth=set', calls)
+        self.assertIn('git checkout -q --detach refs/tags/rmx3997-v99^{commit}', calls)
+        self.assertIn('https://forge.example.invalid/api/v1/repos/o/r/releases/tags/rmx3997-v99', calls)
+        self.assertNotIn('made-up-token', calls + out)
+
+    @unittest.skipUnless(WORKFLOW.exists(), 'workflows not in this tree')
+    def test_refusals_before_any_fetch(self):
+        cases = {
+            'release_tag must be an rmx3997-vN tag': dict(tag='rmx3997-v1;x'),
+            'needs a dispatch on a branch and no github_release_tag': dict(tag='rmx3997-v99', github_copy='rmx3997-v99'),
+            'needs a dispatch on a branch': dict(tag='rmx3997-v99', ref_type='tag'),
+            'already has a release or an unpublished draft': dict(tag='rmx3997-v99', code='200'),
+            'release lookup returned HTTP 500': dict(tag='rmx3997-v99', code='500'),
+        }
+        for want, kw in cases.items():
+            with self.subTest(want):
+                rc, out, env, calls = self.run_step(**kw)
+                self.assertEqual((rc, env), (1, ''), out)
+                self.assertIn('FAIL: ', out)
+                self.assertIn(want, out)
+                self.assertNotIn('git fetch', calls)
+
+    @unittest.skipUnless(WORKFLOW.exists(), 'workflows not in this tree')
+    def test_bind_step_takes_the_tag_commit(self):
+        script = workflow_run(self.WORKFLOW, 'Bind to the exact commit')
+        g = lambda *a, cwd: subprocess.run(['git', *a], cwd=cwd, env=dict(GIT_ENV_TEST), check=True,
+                                           capture_output=True, text=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as d:
+            g('init', '-q', d, cwd=d)
+            g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'one', cwd=d)
+            g('-c', 'user.name=t', '-c', 'user.email=t@t', 'tag', '-a', '-m', 'v99', 'rmx3997-v99', cwd=d)
+            one = g('rev-parse', 'HEAD', cwd=d)
+            g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'two', cwd=d)
+            two = g('rev-parse', 'HEAD', cwd=d)
+            run = lambda head, rescue: (g('checkout', '-q', '--detach', head, cwd=d), subprocess.run(
+                ['bash', '-c', script], cwd=d, capture_output=True, text=True,
+                env=dict(GIT_ENV_TEST, EVENT_SHA=two, EXPECTED_SHA='', RELEASE_TAG_INPUT='rmx3997-v99',
+                         RMX_RESCUE=rescue)).returncode)[1]
+            self.assertEqual(run(one, '1'), 0)
+            self.assertNotEqual(run(two, '1'), 0)
+            self.assertEqual(run(two, ''), 0)
+            self.assertNotEqual(run(one, ''), 0)
+
+    @unittest.skipUnless(WORKFLOW.exists(), 'workflows not in this tree')
+    def test_only_the_freshness_gate_is_skipped_and_the_release_steps_run(self):
+        text = self.WORKFLOW.read_text()
+        self.assertIn("        if: env.RMX_SKIP != '1' && env.RMX_RESCUE != '1'",
+                      workflow_step(self.WORKFLOW, 'Upstream freshness gate'))
+        self.assertEqual(text.count("env.RMX_RESCUE != '1'"), 1)
+        for step in ('Publish release (tag builds and release_tag only)',
+                     'Copy release to GitHub (tag builds and release_tag only)'):
+            lines = workflow_step(self.WORKFLOW, step)
+            self.assertIn("        if: (forgejo.ref_type == 'tag' || env.RMX_RESCUE == '1') && env.RMX_SKIP != '1'",
+                          lines, step)
+            self.assertIn('          RELEASE_TAG: ${{ inputs.release_tag || forgejo.ref_name }}', lines, step)
+            self.assertIn('--tag "$RELEASE_TAG"', '\n'.join(lines), step)
+        self.assertIn("LABEL: ${{ inputs.release_tag || (forgejo.ref_type == 'tag' && forgejo.ref_name) || ",
+                      '\n'.join(workflow_step(self.WORKFLOW, 'Package ZIP (boot_b image stays on the host)')))
+
+
+GIT_ENV_TEST = dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0')
+
+
 class ErrorResponsesAreClosed(unittest.TestCase):
     """Every HTTP error answer the CI scripts catch is closed at once (its
     connection released), whether it is returned, repeated or raised."""
