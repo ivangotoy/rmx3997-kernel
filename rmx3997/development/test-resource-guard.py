@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Controlled child groups only; no real memory pressure or swap changes."""
-import argparse,importlib.util,json,pathlib,sys
+import argparse,importlib.util,json,pathlib,subprocess,sys
 p=argparse.ArgumentParser();p.add_argument('--output',required=True);a=p.parse_args();root=pathlib.Path(a.output);root.mkdir(exist_ok=False)
 spec=importlib.util.spec_from_file_location('guard',pathlib.Path(__file__).with_name('resource-guard.py'));guard=importlib.util.module_from_spec(spec);spec.loader.exec_module(guard)
 results={}
@@ -45,4 +45,11 @@ for name,(telemetry,timeout,reason) in cases.items():
 report=rg.supervise([sys.executable,'-c','pass'],telemetry=samples(dict(ok,MemAvailable=2*GiB)))
 assert report['aborted'] and report['reason']=='MemAvailable below 3 GiB' and report['minimum_available_kib']==2*GiB,report
 results['pressure-before-start']='PASS low memory before start never runs the command'
+# build.sh's form: resource-guard.py --log --result -- sandbox.sh ... -- make ...: the command keeps its own --
+log,res=root/'cli.log',root/'cli.json'
+r=subprocess.run([sys.executable,'-I',str(pathlib.Path(__file__).with_name('resource-guard.py')),'--log',str(log),'--result',str(res),'--','sh','-c','printf "%s|" "$@"','sh','--','make','-s'])
+rec=json.loads(res.read_text())
+assert r.returncode==0 and rec['exit_code']==0 and rec['argv']==['sh','-c','printf "%s|" "$@"','sh','--','make','-s'],rec
+assert log.read_bytes().startswith(b'--|make|-s|'),log.read_bytes()
+results['cli-inner-separator']='PASS a -- inside the guarded command reaches the command'
 (root/'results.json').write_text(json.dumps(results,indent=2)+'\n');print(results)
