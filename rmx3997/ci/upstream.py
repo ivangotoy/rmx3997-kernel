@@ -24,7 +24,9 @@ preview       read-only: for every subtree and report component whose upstream
 
 No branch other than main is ever pushed. Nothing is pushed unless the build,
 every acceptance gate and packaging passed. Nothing is built, tagged or
-released from a tree that has any component behind its live upstream.
+released from a tree that had a component behind its live upstream when the
+run checked the upstreams; a component that moves during the build is taken
+by the next weekly run.
 """
 import argparse
 import base64
