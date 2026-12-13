@@ -176,7 +176,7 @@ One run does the following, and any failed gate fails the run:
    Clang 18 and LLD, the host Clang and pahole, the whole host Clang r450784e,
    NDK r23 sysroot and kernel-build-tools trees, the stock OEM module corpus
    (489 files). None of these are in the repository.
-3. Freshness gate (`python3 rmx3997/ci/upstream.py fresh`): compares every pin
+3. Freshness gate (`python3 -I rmx3997/ci/upstream.py fresh`): compares every pin
    in `rmx3997/ci/upstreams.json` with the live head of its upstream and prints
    one line per component. A pin that is behind, or a lookup that fails, fails
    the run here, before any compile. Then fetches stock AnyKernel3 at its pin
@@ -219,12 +219,27 @@ their logs, records and ZIPs stay. It then runs the offline tests of the CI
 scripts (`python3 -I rmx3997/ci/test_ci.py`); a failing test fails the run
 before any upstream, host input or build step.
 
+To run the same checks locally from the top of a checkout (no host inputs,
+network or build needed):
+
+```sh
+python3 -I rmx3997/ci/test_ci.py
+python3 -I rmx3997/development/test-kmi-whitelist.py --output "$(mktemp -d)/kmi"
+python3 -I rmx3997/development/test-resource-guard.py --output "$(mktemp -d)/guard"
+python3 -I rmx3997/development/test-provider.py --output "$(mktemp -d)/provider"
+python3 -I rmx3997/development/test-provider-kcompress.py --output "$(mktemp -d)/kcompress"
+```
+
+Each development test writes its records into the new `--output` directory,
+which must not exist yet. `python3 -I rmx3997/ci/rmx_ci.py preflight` checks
+the host-local inputs and passes only on the build host.
+
 ### Upstream updates
 
 `rmx3997/ci/upstreams.json` lists every upstream the kernel takes code from
 and the exact commit it is at: AOSP `android13-5.15-lts`, the AOSP
 `android13-5.15` security branch, BakaSU, SUSFS, NoMount, Baseband Guard, the
-BBRv3 donor (WildKernels/kernel_patches), DroidSpaces, AnyKernel3 and ZyC Clang. `python3 rmx3997/ci/upstream.py verify`
+BBRv3 donor (WildKernels/kernel_patches), DroidSpaces, AnyKernel3 and ZyC Clang. `python3 -I rmx3997/ci/upstream.py verify`
 checks that the vendored files equal those pins.
 
 `.forgejo/workflows/upstream-rmx3997.yml` runs every Monday (and on manual
@@ -240,7 +255,7 @@ pushed):
   Their diff since the pin is reviewed before it is built (build-executed
   files such as Makefile, Kbuild and Kconfig, absolute-path includes,
   `.incbin`), then ported by hand with a pin update.
-  `python3 rmx3997/ci/upstream.py verify` still checks their vendored files.
+  `python3 -I rmx3997/ci/upstream.py verify` still checks their vendored files.
 - BBRv3, DroidSpaces, ZyC Clang: never applied automatically; they need a
   manual port and a pin update.
 - AnyKernel3: never applied automatically; a new upstream commit needs a
