@@ -253,7 +253,10 @@ python3 -I rmx3997/development/test-provider-kcompress.py --output "$(mktemp -d)
 ```
 
 Each development test writes its records into the new `--output` directory,
-which must not exist yet. `python3 -I rmx3997/ci/rmx_ci.py preflight` checks
+which must not exist yet. `test-provider.py` compiles in `$TMPDIR` and needs it
+set to a disk-backed directory (it stops on an unset `TMPDIR` and on a tmpfs such
+as a RAM-backed `/tmp`), for example `export TMPDIR="$PWD/../rmx3997-tmp"` after
+creating that directory. `python3 -I rmx3997/ci/rmx_ci.py preflight` checks
 the host-local inputs and passes only on the build host.
 
 ### Upstream updates
