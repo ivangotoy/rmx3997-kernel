@@ -47,6 +47,10 @@
       "sha256": "81c80626315b0b7f9fb4a57b37bd57488b9354cf8417516868126a8ae631c8e7"
     }
   },
+  "release_signing": {
+    "description": "Private SSH key (ed25519, mode 0600, outside every Git tree) that signs each release ZIP; never committed, never pinned by hash here. preflight checks that it matches rmx3997/ci/release-signers and signs.",
+    "key": "~/.config/rmx3997-release-signing/release-signing-key"
+  },
   "oem_modules": {
     "description": "Stock vendor_boot_b and vendor_dlkm_b kernel modules read from the phone. Every imported symbol CRC must match the built kernel.",
     "dirs": [

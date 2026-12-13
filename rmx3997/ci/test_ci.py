@@ -36,6 +36,18 @@ rmx_ci = load('rmx_ci', 'rmx_ci.py')
 upstream = load('upstream', 'upstream.py')
 
 
+def made_up_signing_key(d):
+    """A made-up ed25519 key and its allowed-signers file in d (never the
+    real release key)."""
+    key = Path(d, 'made-up-signing-key')
+    subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'made-up', '-f', str(key)],
+                   check=True, capture_output=True)
+    pub = Path(str(key) + '.pub').read_text().split()
+    signers = Path(d, 'made-up-release-signers')
+    signers.write_text('rmx3997-release namespaces="rmx3997-release" %s %s\n' % (pub[0], pub[1]))
+    return key, signers
+
+
 class SharedHelpers(unittest.TestCase):
     """rmx_ci.py and upstream.py take die, GIT_ENV, kill_marked, the HTTP
     retry and the log scrubber from one ci_common module object."""
@@ -597,7 +609,7 @@ class FakeForgejo:
         raise AssertionError('unexpected request %s %s' % (m, url))
 
 
-def run_release(server):
+def run_release(server, sig=True):
     """cmd_release against FakeForgejo; returns (exit code or None, printed text)."""
     with tempfile.TemporaryDirectory() as d:
         stage = Path(d)
@@ -605,6 +617,8 @@ def run_release(server):
         dist.mkdir()
         (dist / 'RMX3997-kernel-5.15.0-v99.zip').write_bytes(b'made-up zip')
         (dist / 'RMX3997-kernel-5.15.0-v99.zip.sha256').write_text('00  x\n')
+        if sig:
+            (dist / 'RMX3997-kernel-5.15.0-v99.zip.sig').write_text('made-up signature\n')
         (stage / 'acceptance.json').write_text(json.dumps({'identity': {'release': '5.15.0-made-up'}}))
         a = mock.Mock(api=FakeForgejo.API, repo='o/r', tag='rmx3997-v99', commit='c' * 40,
                       dist=str(dist), run_url='https://forge.example/run/1')
@@ -635,6 +649,49 @@ class ReleaseBodyNamesZipDigest(unittest.TestCase):
         self.assertIn('ZIP SHA-256: `%s`' % hashlib.sha256(b'made-up zip').hexdigest(), body)
 
 
+class ReadmeVerifyCommand(unittest.TestCase):
+    """The README's download check, run as written on a ZIP signed the way
+    package signs it (with a made-up key)."""
+
+    def test_documented_commands_accept_a_signed_zip_only(self):
+        readme = (CI.parents[1] / 'README.md').read_text()
+        cmds = [l for l in readme.splitlines() if l.startswith(('sha256sum -c RMX3997', 'ssh-keygen -Y verify'))]
+        self.assertEqual(len(cmds), 2, cmds)
+        name = 'RMX3997-kernel-VERSION-vN.zip'
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            key, signers = made_up_signing_key(d)
+            signers.rename(d / 'release-signers')
+            (d / name).write_bytes(b'made-up zip')
+            (d / (name + '.sha256')).write_text('%s  %s\n' % (hashlib.sha256(b'made-up zip').hexdigest(), name))
+            (d / (name + '.sig')).write_bytes(rmx_ci.ssh_sign(key, b'made-up zip'))
+            run = lambda: [subprocess.run(['bash', '-c', c], cwd=d, capture_output=True, text=True) for c in cmds]
+            good = run()
+            (d / name).write_bytes(b'made-up zip, changed')
+            bad = run()
+        self.assertEqual([r.returncode for r in good], [0, 0], [r.stderr for r in good])
+        self.assertIn('Good "rmx3997-release" signature', good[1].stdout + good[1].stderr)
+        self.assertEqual([r.returncode != 0 for r in bad], [True, True])
+
+
+class ReleaseSigning(unittest.TestCase):
+    """ssh_sign reports a key it cannot use as None (package then fails), and
+    ssh_verify accepts only the key the signers file names."""
+
+    def test_sign_and_verify(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            self.assertIsNone(rmx_ci.ssh_sign(d / 'no-key', b'made-up zip'))
+            key, signers = made_up_signing_key(d)
+            (d / 'other').mkdir()
+            other, _ = made_up_signing_key(d / 'other')
+            (d / 'good.sig').write_bytes(rmx_ci.ssh_sign(key, b'made-up zip'))
+            (d / 'other.sig').write_bytes(rmx_ci.ssh_sign(other, b'made-up zip'))
+            with mock.patch.object(rmx_ci, 'SIGNERS', signers):
+                self.assertTrue(rmx_ci.ssh_verify(d / 'good.sig', b'made-up zip'))
+                self.assertFalse(rmx_ci.ssh_verify(d / 'other.sig', b'made-up zip'))
+
+
 class ReleaseDownloadIsAnonymous(unittest.TestCase):
     """The job token goes to the API only, never to the download route."""
 
@@ -643,7 +700,7 @@ class ReleaseDownloadIsAnonymous(unittest.TestCase):
         code, text = run_release(server)
         self.assertIsNone(code, text)
         downloads = [r for r in server.requests if '/releases/download/' in r[1]]
-        self.assertEqual(len(downloads), 2)
+        self.assertEqual(len(downloads), 3)
         self.assertFalse([r for r in downloads if r[2]], downloads)
         self.assertTrue(all(r[2] for r in server.requests if r[1].startswith(FakeForgejo.API)))
 
@@ -711,6 +768,13 @@ class ReleaseLeftoverMessages(unittest.TestCase):
         self.assertIsNone(code, text)
         self.assertNotIn('FAIL', text)
 
+    def test_unsigned_dist_is_refused_before_any_request(self):
+        server = FakeForgejo()
+        code, text = run_release(server, sig=False)
+        self.assertEqual(code, 1)
+        self.assertIn('dist must hold exactly the ZIP, its .sha256 and its .sig', text)
+        self.assertEqual(server.requests, [])
+
 
 class GitHubCopyNeedsPublishedRelease(unittest.TestCase):
     """github-release reads the Forgejo release anonymously; a draft, whether
@@ -750,10 +814,12 @@ class GitHubCopyRecovery(unittest.TestCase):
     F = 'https://forge.example.invalid/api/v1/repos/o/r'
     G = 'https://api.github.com/repos/o/r'
 
-    def run_copy(self, have):
+    def run_copy(self, have, sig=True):
         data = {self.ZIP: b'made-up zip'}
         data[self.ZIP + '.sha256'] = ('%s  %s\n' % (hashlib.sha256(data[self.ZIP]).hexdigest(),
                                                     self.ZIP)).encode()
+        if sig:
+            data[self.ZIP + '.sig'] = b'made-up signature\n'
         dl = lambda host, n: 'https://%s.example.invalid/dl/%s' % (host, n)
         gh_assets = {n: {'name': n, 'size': len(data[n]), 'state': 'uploaded',
                          'browser_download_url': dl('gh', n)} for n in have}
@@ -800,15 +866,19 @@ class GitHubCopyRecovery(unittest.TestCase):
             rmx_ci.cmd_github_release(a)
         return writes, p.call_args[0][0]
 
-    def test_missing_checksum_is_uploaded(self):
+    def test_missing_checksum_and_signature_are_uploaded(self):
         writes, text = self.run_copy([self.ZIP])
-        self.assertEqual(writes, [self.ZIP + '.sha256'])
-        self.assertIn('2 assets byte-equal to Forgejo, uploaded: %s.sha256' % self.ZIP, text)
+        self.assertEqual(writes, [self.ZIP + '.sha256', self.ZIP + '.sig'])
+        self.assertIn('3 assets byte-equal to Forgejo, uploaded: %s.sha256, %s.sig' % (self.ZIP, self.ZIP), text)
 
     def test_complete_copy_changes_nothing(self):
-        writes, text = self.run_copy([self.ZIP, self.ZIP + '.sha256'])
+        writes, text = self.run_copy([self.ZIP, self.ZIP + '.sha256', self.ZIP + '.sig'])
         self.assertEqual(writes, [])
         self.assertIn('uploaded: none', text)
+
+    def test_unsigned_forgejo_release_is_refused(self):
+        with self.assertRaises(SystemExit):
+            self.run_copy([self.ZIP, self.ZIP + '.sha256'], sig=False)
 
 
 class UpstreamApiRetry(unittest.TestCase):
@@ -1231,8 +1301,11 @@ class PackageOffline(unittest.TestCase):
             (stage / 'toolchain.txt').write_text('clang: made-up 18\n')
             a = mock.Mock(stage=str(stage), label='rmx3997-v99', commit='c' * 40,
                           run_url='https://forge.example/run/1', private_dir=str(Path(d, 'private')))
-            pins = {'files': {'boot_b_layout_template': {'path': str(Path(d, 'no-template'))}}}
+            key, signers = made_up_signing_key(d)
+            pins = {'files': {'boot_b_layout_template': {'path': str(Path(d, 'no-template'))}},
+                    'release_signing': {'key': str(key)}}
             with mock.patch.object(packager, 'inspect', return_value=ident), \
+                    mock.patch.object(rmx_ci, 'SIGNERS', signers), \
                     mock.patch.object(rmx_ci, 'load_packager', return_value=packager), \
                     mock.patch.object(rmx_ci, 'load_pins', return_value=pins), \
                     mock.patch.object(rmx_ci, 'anykernel_pin', return_value=(self.URL, pin)), \
@@ -1243,7 +1316,10 @@ class PackageOffline(unittest.TestCase):
             base = 'RMX3997-kernel-5.15.0-v99'
             zpath = stage / 'dist' / (base + '.zip')
             self.assertEqual(sorted(x.name for x in (stage / 'dist').iterdir()),
-                             [base + '.zip', base + '.zip.sha256'])
+                             [base + '.zip', base + '.zip.sha256', base + '.zip.sig'])
+            with mock.patch.object(rmx_ci, 'SIGNERS', signers):
+                self.assertTrue(rmx_ci.ssh_verify(stage / 'dist' / (base + '.zip.sig'), zpath.read_bytes()))
+                self.assertFalse(rmx_ci.ssh_verify(stage / 'dist' / (base + '.zip.sig'), zpath.read_bytes() + b'x'))
             self.assertEqual((stage / 'dist' / (base + '.zip.sha256')).read_text(),
                              '%s  %s\n' % (hashlib.sha256(zpath.read_bytes()).hexdigest(), zpath.name))
             open_fds = [os.readlink('/proc/self/fd/' + f) for f in os.listdir('/proc/self/fd')
@@ -2524,7 +2600,9 @@ class ReleaseGatesOffline(unittest.TestCase):
         (oem / 'm2.ko').write_bytes(b'two')
         (oem / 'notes.txt').write_text('not a module')
         rows = rmx_ci.oem_manifest([str(oem)])
+        self.key, self.signers = made_up_signing_key(self.d)
         pins = {'files': {'tool': {'path': str(f), 'sha256': file_sha or rmx_ci.sha(f)}},
+                'release_signing': {'key': str(self.key)},
                 'oem_modules': {'dirs': [str(oem)], 'count': len(rows) + count_delta,
                                 'manifest_sha256': rmx_ci.manifest_digest(rows)}}
         path = self.d / 'host-inputs.json'
@@ -2532,8 +2610,31 @@ class ReleaseGatesOffline(unittest.TestCase):
         return path
 
     def preflight(self, path, which=lambda t: '/usr/bin/' + t):
-        with mock.patch.object(rmx_ci, 'PINS', path), mock.patch.object(rmx_ci.shutil, 'which', which):
+        with mock.patch.object(rmx_ci, 'PINS', path), mock.patch.object(rmx_ci.shutil, 'which', which), \
+                mock.patch.object(rmx_ci, 'SIGNERS', self.signers):
             rmx_ci.cmd_preflight(mock.Mock())
+
+    def test_preflight_fails_on_missing_signing_key(self):
+        path = self.preflight_pins()
+        self.key.unlink()
+        self.fails(self.preflight, path)
+
+    def test_preflight_fails_on_a_key_the_signers_file_does_not_name(self):
+        path = self.preflight_pins()
+        (self.d / 'other').mkdir()
+        other, _ = made_up_signing_key(self.d / 'other')
+        pins = json.loads(path.read_text())
+        pins['release_signing']['key'] = str(other)
+        path.write_text(json.dumps(pins))
+        self.fails(self.preflight, path)
+
+    def test_preflight_needs_a_release_signing_entry(self):
+        path = self.preflight_pins()
+        pins = json.loads(path.read_text())
+        del pins['release_signing']
+        path.write_text(json.dumps(pins))
+        with self.assertRaises(KeyError):
+            self.preflight(path)
 
     def test_preflight_passes_on_matching_inputs(self):
         self.preflight(self.preflight_pins())

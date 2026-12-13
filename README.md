@@ -12,8 +12,8 @@ come from Forgejo Actions; see Releases for downloads.
 >
 > **GitHub mirror:** https://github.com/ivangotoy/rmx3997-kernel is a read-only copy,
 > synced automatically from the original. Changes pushed there are overwritten.
-> Releases are copied to GitHub automatically: the same ZIP and checksum files
-> as on Forgejo.
+> Releases are copied to GitHub automatically: the same ZIP, checksum and
+> signature files as on Forgejo.
 
 ## Status
 
@@ -143,6 +143,18 @@ slot, repacks it with the new `Image` (ramdisk, DT and header kept) and writes
 it back; `init_boot` and `vendor_boot` are not touched. It keeps no backup of
 the previous boot image.
 
+To check a download, put the ZIP, its `.sha256` and `.sig` files and
+`rmx3997/ci/release-signers` from this repository in one directory, then run
+(with the ZIP's real name):
+
+```sh
+sha256sum -c RMX3997-kernel-VERSION-vN.zip.sha256
+ssh-keygen -Y verify -f release-signers -I rmx3997-release -n rmx3997-release -s RMX3997-kernel-VERSION-vN.zip.sig < RMX3997-kernel-VERSION-vN.zip
+```
+
+The second command prints `Good "rmx3997-release" signature` for a ZIP signed
+by the release key. Releases up to `rmx3997-v23` have no signature file.
+
 ## Verification
 
 Every CI build checks the effective config, the CFI/LTO/MODVERSIONS and root
@@ -199,11 +211,13 @@ One run does the following, and any failed gate fails the run:
 7. Packages the ZIP from the pinned AnyKernel3 tree, unmodified, plus the
    `Image`, and fails if the member set breaks the package contract or the
    kernel or any ZIP member contains a host build path.
-8. Uploads only the ZIP and its checksum as a run artifact. A tag build also
-   publishes a release with those two files, then copies that release to the
-   GitHub mirror: it waits for the mirrored tag to reach GitHub at the same
-   commit, uploads the same two files and checks them byte for byte against
-   the Forgejo release. It never creates or moves a tag on GitHub.
+8. Signs the ZIP with the release signing key (a host-local input, checked by
+   step 2 against `rmx3997/ci/release-signers`) and uploads only the ZIP, its
+   checksum and its signature as a run artifact. A tag build also publishes a
+   release with those three files, then copies that release to the GitHub
+   mirror: it waits for the mirrored tag to reach GitHub at the same commit,
+   uploads the same three files and checks them byte for byte against the
+   Forgejo release. It never creates or moves a tag on GitHub.
 
 The kernel release string comes from the built commit (`-g<sha12>`).
 

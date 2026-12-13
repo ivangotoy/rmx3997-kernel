@@ -1,6 +1,6 @@
 RMX3997 kernel **{kernel}** for the realme 12x 5G (RMX3997, EU), built by Forgejo Actions from commit `{commit}`.
 
-The release has two files: the AnyKernel3 ZIP and its SHA-256 checksum. ZIP SHA-256: `{zip_sha256}`
+The release has three files: the AnyKernel3 ZIP, its SHA-256 checksum and its SSH signature (`.sig`, verified with `rmx3997/ci/release-signers` as the README shows). ZIP SHA-256: `{zip_sha256}`
 
 ## Changes in this release
 
