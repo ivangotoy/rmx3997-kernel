@@ -225,18 +225,28 @@ class BuildSandbox(unittest.TestCase):
             argv = (d / 'argv').read_text().splitlines()
             bad = subprocess.run(['bash', str(CI / 'sandbox.sh'), '--ro', str(d / 'missing'), '--', 'true'],
                                  env=env, capture_output=True, text=True)
+            # a read-only git work tree gets its object alternates read-only
+            (d / 'repo/.git/objects/info').mkdir(parents=True)
+            (d / 'alt-objects').mkdir()
+            (d / 'repo/.git/objects/info/alternates').write_text(str(d / 'alt-objects') + '\n')
+            r = subprocess.run(['bash', str(CI / 'sandbox.sh'), '--ro', str(d / 'repo'), '--', 'true'],
+                               cwd=d / 'repo', env=env, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            alt = (d / 'argv').read_text().splitlines()
+            alt_binds = [(alt[i], alt[i + 1]) for i, a in enumerate(alt) if a in ('--bind', '--ro-bind')]
         for flag in ('--unshare-all', '--clearenv', '--die-with-parent', '--new-session'):
             self.assertIn(flag, argv)
         self.assertEqual(argv[-4:], ['--', 'make', '-C', 'x'])
         joined = '\n'.join(argv)
         self.assertNotIn('made-up-token', joined)
-        self.assertNotIn('/run', joined)
         self.assertIn('--setenv\nKCFLAGS\n -Dmade_up', joined)
         self.assertIn('--setenv\nHOME\n/nonexistent-home', joined)
         binds = [(argv[i], argv[i + 1]) for i, a in enumerate(argv) if a in ('--bind', '--ro-bind')]
-        self.assertEqual([b for b in binds if b[1].startswith(str(d))],
-                         [('--ro-bind', str(d / 'src')), ('--bind', str(d / 'src/out'))])
-        self.assertNotIn(str(d), [b[1] for b in binds])
+        # the named paths, shorter first, and outside them only /usr and /etc
+        self.assertEqual(binds, [('--ro-bind', '/usr'), ('--ro-bind', '/etc'),
+                                 ('--ro-bind', str(d / 'src')), ('--bind', str(d / 'src/out'))])
+        self.assertEqual(alt_binds, [('--ro-bind', '/usr'), ('--ro-bind', '/etc'),
+                                     ('--ro-bind', str(d / 'repo')), ('--ro-bind', str(d / 'alt-objects'))])
         self.assertEqual(bad.returncode, 71)
 
 
