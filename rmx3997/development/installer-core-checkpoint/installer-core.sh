@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# shellcheck disable=SC3043  # local: Android /system/bin/sh (mksh) and busybox ash both provide it
 # Shared transaction logic. Android supplies the fixed platform_* adapter;
 # disposable tests supply a separate adapter outside the release archive.
 EXPECTED_PAYLOAD=be567b3f6c0f2e343a808d9c2617f6aef75a6695670d44c65fc56f80014b8326

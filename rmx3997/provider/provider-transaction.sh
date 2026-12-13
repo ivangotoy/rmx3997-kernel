@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# shellcheck disable=SC3043  # local: Android /system/bin/sh (mksh) and busybox ash both provide it
 # Provider directory activation around the existing verified boot transaction.
 # Adapter owns firmware/payload/hash/slot/metadata checks and exact fixed paths.
 # No phone-facing adapter is enabled until the final payload is accepted.
@@ -74,6 +75,7 @@ provider_install() {
     PROVIDER_PENDING_SIGNAL=0
     PROVIDER_TRANSACTION_ACTIVE=1
     INSTALLER_LOCK_HELD=0
+    # shellcheck disable=SC2034  # read by installer_unlock as package-provider-candidate.py rewrites it
     INSTALLER_INTERRUPTED=0
     INSTALLER_RESTORE_STARTED=0
     INSTALLER_CLEANUP_FAILED=0

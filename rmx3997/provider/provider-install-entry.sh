@@ -34,6 +34,7 @@ case $(stat -f -c %t "$BASE") in ef53|f2f52010) ;; *) exit 10;; esac
 export TMPDIR=$BASE
 WORKDIR=$BASE/work.provider.$$
 mkdir -m 700 "$WORKDIR" || exit 10
+# shellcheck disable=SC2034  # read by provider-android.sh, sourced above
 PAYLOAD=$PACKAGE/boot.img
 provider_install
 exit $?

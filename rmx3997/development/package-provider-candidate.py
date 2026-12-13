@@ -28,7 +28,7 @@ def provider_core_script(script):
     # EXPECTED_PAYLOAD is rebound by the packager, so normalize only that field.
     template = re.sub(r'(?m)^EXPECTED_PAYLOAD=[0-9a-f]{64}$',
                       'EXPECTED_PAYLOAD=<bound-payload>', script)
-    if hashlib.sha256(template.encode()).hexdigest() != '33fdce702433deae7bb815c9c38c7153a02ea959efbf475595b0c2e7c1bb27ff':
+    if hashlib.sha256(template.encode()).hexdigest() != 'b97924a0537d83120118763d382774b46916da1b7e8ccf59cccc10ae436b84d3':
         raise ValueError('Unknown complete core transaction template')
     changes = [
         ('''installer_unlock() {

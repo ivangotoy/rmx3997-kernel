@@ -323,7 +323,10 @@ including superseded ones.
 `rmx3997/development/` staged build, packaging and acceptance tooling.
 `rmx3997/installer/`, `rmx3997/provider/`, `approved-baseline.json` and the
 config fragments are earlier interfaces kept for provenance; they are not
-current entry points.
+current entry points. Their shell scripts carry shellcheck directives (the
+Android shells provide `local`; two variables are read by sourced files), and
+the source hashes in `approved-baseline.json` and the retired provider
+packager are re-recorded for those comment lines.
 
 ## History
 

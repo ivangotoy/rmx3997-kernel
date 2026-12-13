@@ -41,8 +41,8 @@
   "effective_config_sha256": "67f136c8edf04b57f976efb8f808d2210b9ec413194fe7d92cce6772bf7b38da",
   "ABI_symbol_list_sha256": "1b6652e1e38f09e3c30102cefbb4253d57606c4afd3b02f6c7a61db8e246f5cb",
   "installer_source_sha256": {
-    "installer-core.sh": "a2b2b3c606c298df57812f32b3ccd05ae963cd3d5edc2a08d1b33b715752838b",
-    "android-platform.sh": "99146ba0eb4ad4d0aef869ccfb9f3f4edb696156080a6d61779ea1496f53d920",
+    "installer-core.sh": "3c6fb42dd62df9b13c67b235b1d6f311598ff2e10f131050ab9f192c54b771e7",
+    "android-platform.sh": "1b1c1be78a841e1b53d3f0aacab41f9e795ebd528f3abba5d2c4b78d839222ed",
     "anykernel.sh": "c5805db1bd9942959571f38b7c82be1a1eacddd12ccb8d3b61fb1255ff7166c1",
     "update-binary": "5e56bdc00ec467c55c039c27541fb684b1cf5421517715a8f543c386efc3c306",
     "install-on-device.sh": "632a791054c828384923750ea85e02e1806c7ae7c5153d1f1a716890be907b66"

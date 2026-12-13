@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# shellcheck disable=SC3043  # local: Android /system/bin/sh (mksh) and busybox ash both provide it
 # Production adapter: fixed Android interfaces, no test switches or alternate root.
 platform_uid() { id -u; }
 platform_prop() { /system/bin/getprop "$1"; }

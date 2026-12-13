@@ -1,4 +1,5 @@
 #!/system/bin/sh
+# shellcheck disable=SC3043  # local: Android /system/bin/sh (mksh) and busybox ash both provide it
 # Sourced after the accepted release's installer-core.sh/android-platform.sh
 # and generated provider-release.sh. No alternate phone paths or test switches.
 # Package caller sets PROVIDER_ASSETS, PAYLOAD and WORKDIR to verified disk files.
