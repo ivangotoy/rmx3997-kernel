@@ -303,9 +303,10 @@ file that needs a manual port, one of the manual components above, or a branch
 that moved during the run) fails the run at that point with a line naming the
 component and the reason. Nothing is built, tagged or released from a
 partially refreshed tree, even when other components applied cleanly. The
-upstreams are checked when the run starts, not again before the tag: a
-component that moves during the build is released by the next weekly run.
-When every component is current the run does nothing. A NoMount update also stops
+upstreams are checked when the run starts and again as each component is
+applied, not after the build begins: a component that moves during the build
+is released by the next weekly run. When every component is current the run
+does nothing. A NoMount update also stops
 before the build when the fork's `.forgejo/update.json` names a metamodule
 release built from other NoMount kernel source than the new pin: that kernel
 source has no metamodule release yet.
