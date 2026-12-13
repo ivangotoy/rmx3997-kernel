@@ -1413,6 +1413,47 @@ class PackageOffline(unittest.TestCase):
                              'RMX_DIST=%s\nRMX_BASE=%s\n' % (stage / 'dist', base))
             self.assertTrue(Path(d, 'private', base, base + '.provenance.json').is_file())
 
+    def test_signature_that_does_not_verify_is_refused(self):
+        # the key signs, but release-signers names another key: no dist.env, no release
+        ident = {'Image_sha256': 'a' * 64, 'vmlinux_sha256': 'b' * 64, 'config_sha256': 'c' * 64,
+                 'release': '5.15.0-android13-8-gmadeup'}
+        packager = rmx_ci.load_packager()
+
+        def boot(template, image, out_img, work):
+            Path(out_img).write_bytes(b'made-up boot image')
+            return {'kernel_lz4_bytes': 1}
+
+        with tempfile.TemporaryDirectory() as d:
+            repo, pin = self.stock_repo(d)
+            stage = Path(d, 'stage')
+            with mock.patch.object(rmx_ci, 'anykernel_pin', return_value=(repo.as_uri(), pin)), \
+                    mock.patch('builtins.print'):
+                rmx_ci.cmd_anykernel(mock.Mock(stage=str(stage)))
+            (stage / 'out/arch/arm64/boot').mkdir(parents=True)
+            (stage / 'out/arch/arm64/boot/Image').write_bytes(b'made-up kernel Image')
+            (stage / 'acceptance.json').write_text(json.dumps(
+                {'identity': ident, 'oem_crc': {'status': 'PASS'}}))
+            (stage / 'toolchain.txt').write_text('clang: made-up 18\n')
+            key, _ = made_up_signing_key(d)
+            Path(d, 'other').mkdir()
+            _, other_signers = made_up_signing_key(Path(d, 'other'))
+            pins = {'files': {'boot_b_layout_template': {'path': str(Path(d, 'no-template'))}},
+                    'release_signing': {'key': str(key)}}
+            a = mock.Mock(stage=str(stage), label='rmx3997-v99', commit='c' * 40,
+                          run_url='https://forge.example/run/1', private_dir=str(Path(d, 'private')))
+            with mock.patch.object(packager, 'inspect', return_value=ident), \
+                    mock.patch.object(rmx_ci, 'SIGNERS', other_signers), \
+                    mock.patch.object(rmx_ci, 'load_packager', return_value=packager), \
+                    mock.patch.object(rmx_ci, 'load_pins', return_value=pins), \
+                    mock.patch.object(rmx_ci, 'anykernel_pin', return_value=(self.URL, pin)), \
+                    mock.patch.object(rmx_ci, 'build_boot_image', boot), \
+                    mock.patch.object(rmx_ci, 'verify_boot_image', return_value={'avb_digest_verified': True}), \
+                    mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
+                rmx_ci.cmd_package(a)
+            self.assertEqual(e.exception.code, 1)
+            self.assertIn('the ZIP signature does not verify', p.call_args[0][0])
+            self.assertFalse((stage / 'dist.env').exists())
+
     def test_modified_tree_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             repo, pin = self.stock_repo(d)
@@ -2650,7 +2691,7 @@ class ReleaseGatesOffline(unittest.TestCase):
         self.d = Path(self.tmp.name)
         self.addCleanup(self.tmp.cleanup)
         p = mock.patch('builtins.print')
-        p.start()
+        self.printed = p.start()
         self.addCleanup(p.stop)
 
     def fails(self, fn, *args):
@@ -2724,6 +2765,46 @@ class ReleaseGatesOffline(unittest.TestCase):
     def test_preflight_fails_on_missing_tool(self):
         self.fails(self.preflight, self.preflight_pins(), lambda t: None if t == 'bpftool' else '/x')
 
+    def test_preflight_names_missing_signing_and_sandbox_tools(self):
+        path = self.preflight_pins()
+        for tool, line in (('ssh-keygen', 'ssh-keygen: not installed (release signing)'),
+                           ('bwrap', 'bwrap: not installed (build sandbox)')):
+            with self.subTest(tool):
+                self.printed.reset_mock()
+                self.fails(self.preflight, path,
+                           lambda t, tool=tool: None if t == tool else '/usr/bin/' + t)
+                self.assertIn(line, self.printed.call_args[0][0])
+
+    def test_sandbox_probe_runs_sandbox_sh_and_maps_its_exit(self):
+        # a stub bwrap records the probe's argv and exits with STUB_RC
+        stub = self.d / 'bin'
+        stub.mkdir()
+        (stub / 'bwrap').write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGV_OUT"\nexit "$STUB_RC"\n')
+        (stub / 'bwrap').chmod(0o755)
+        pins = {'release_signing': {'key': str(self.d / 'made-up-key')}}
+        for rc, want in (('0', None), ('1', 'build sandbox: probe failed (exit 1)')):
+            with self.subTest(rc), mock.patch.dict('os.environ', {
+                    'PATH': '%s:/usr/bin:/bin' % stub, 'ARGV_OUT': str(self.d / 'argv'), 'STUB_RC': rc}):
+                self.assertEqual(rmx_ci.sandbox_problem(pins), want)
+            argv = (self.d / 'argv').read_text().splitlines()
+            self.assertEqual(argv[-5:], ['--', '/usr/bin/test', '!', '-e', str(self.d / 'made-up-key')])
+            self.assertIn('--unshare-all', argv)
+
+    def test_tree_symlinks_are_recorded_not_followed(self):
+        tree, outside = self.d / 'tree', self.d / 'outside.h'
+        tree.mkdir()
+        outside.write_bytes(b'one')
+        (tree / 'ext.h').symlink_to(outside)
+        self.assertEqual(rmx_ci.tree_manifest(tree), [['ext.h', 'l', str(outside)]])
+        path = self.preflight_pins()
+        pins = json.loads(path.read_text())
+        pins['trees'] = {'tree': {'path': str(tree), 'files': 0, 'sha256': ''}}
+        path.write_text(json.dumps(pins))
+        with mock.patch.object(rmx_ci, 'PINS', path):
+            rmx_ci.cmd_record_pins(mock.Mock())
+        outside.write_bytes(b'two')
+        self.preflight(path)
+
     def test_preflight_pins_toolchain_trees(self):
         tree = self.d / 'tree'
         (tree / 'bin').mkdir(parents=True)
@@ -2776,6 +2857,8 @@ class ReleaseGatesOffline(unittest.TestCase):
             (self.d / 'out/.config').write_text('CONFIG_A=y\n')
             rmx_ci.cmd_config(mock.Mock(out=str(self.d / 'out')))
             (self.d / 'out/.config').write_text('CONFIG_A=y\n\n')
+            self.fails(rmx_ci.cmd_config, mock.Mock(out=str(self.d / 'out')))
+            (self.d / 'out/.config').write_text('CONFIG_A=m\n')
             self.fails(rmx_ci.cmd_config, mock.Mock(out=str(self.d / 'out')))
 
     def test_refresh_config_accepts_only_new_symbols(self):
