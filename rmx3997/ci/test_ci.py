@@ -1708,6 +1708,29 @@ class PreviewTest(unittest.TestCase):
         self.assertNotIn('lts', text)
         self.assertNotIn('tool', text)
 
+    def test_carried_donor_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            donor = d / 'donor'
+            self.git('init', '-q', '-b', 'main', str(donor))
+            pin = self.commit(donor, {'common/kept.patch': '1\n', 'common/other.patch': '1\n'})
+            m = {'components': {'donor': {'mode': 'report', 'url': donor.as_uri(), 'ref': 'main', 'pin': pin,
+                                          'carried': ['common/kept.patch']}}}
+            tip = self.commit(donor, {'common/other.patch': '2\n'})
+            other = '\n'.join(self.preview(d, m))
+            self.commit(donor, {'common/kept.patch': '2\n'})
+            kept = '\n'.join(self.preview(d, m))
+            m['components']['donor']['carried'].append('common/typo.patch')
+            typo = '\n'.join(self.preview(d, m))
+            m['components']['donor']['pin'] = self.git('rev-parse', 'HEAD', cwd=donor)
+            current = '\n'.join(self.preview(d, m))
+        self.assertIn('carried files unchanged %s..%s' % (pin[:12], tip[:12]), other)
+        self.assertIn('carried files changed: common/kept.patch', kept)
+        self.assertNotIn('not at pin', kept)
+        self.assertIn('carried file not at pin %s: common/typo.patch' % pin[:12], typo)
+        self.assertIn('carried file not at pin', current)
+        self.assertIn('current', current)
+
     def test_bakasu_tip_tag(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

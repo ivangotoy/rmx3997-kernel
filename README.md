@@ -260,7 +260,9 @@ source has no metamodule release yet.
 `python3 -I rmx3997/ci/upstream.py preview` shows before a port what each
 moved subtree or report component would touch: the commits since the pin, the
 changed vendored files with the `local_modified` and `manual_paths` ones named
-(those need a hand port), the BakaSU tag at the tip and whether a NoMount
+(those need a hand port), whether a donor file listed as `carried` in
+`upstreams.json` (BBRv3, DroidSpaces) changed, the BakaSU tag at the tip and
+whether a NoMount
 metamodule release exists for the tip. It only fetches into the upstream
 caches; it changes neither the checkout nor any pin. An AOSP merge conflict
 shows only in the candidate step.

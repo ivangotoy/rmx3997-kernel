@@ -18,7 +18,8 @@ report        post the result to the tracking issue
 verify        prove the vendored files equal the pinned upstream blobs
 preview       read-only: for every subtree and report component whose upstream
               moved, what a port would touch (commits, files against
-              local_modified and manual_paths, the bakasu tag at the tip, the
+              local_modified and manual_paths, the donor files a report
+              component lists as carried, the bakasu tag at the tip, the
               NoMount metamodule release); fetches into the caches only
 
 No branch other than main is ever pushed. Nothing is pushed unless the build,
@@ -937,6 +938,9 @@ def cmd_preview(a):
             continue
         d = cache(name, c['url'], [c['ref']])
         tip = tip_of(d, c['ref'])
+        for p in c.get('carried', []):
+            if git('-C', str(d), 'cat-file', '-e', '%s:%s' % (c['pin'], p), check=False).returncode:
+                print('%-15s carried file not at pin %s: %s' % (name, c['pin'][:12], p), flush=True)
         if tip == c['pin']:
             print('%-15s current %s' % (name, tip[:12]), flush=True)
             continue
@@ -963,6 +967,10 @@ def cmd_preview(a):
                 print('  manual_paths, port by hand: ' + p)
         else:
             print('  upstream files changed: %d' % len(touched))
+        if c.get('carried'):
+            changed = [p for p in c['carried'] if p in touched]
+            print('  carried files ' + ('changed: ' + ', '.join(changed) if changed else
+                                        'unchanged %s..%s' % (c['pin'][:12], tip[:12])))
         if name == 'bakasu':
             tags = out('-C', str(d), 'tag', '--points-at', tip).split()
             last = git('-C', str(d), 'describe', '--tags', '--abbrev=0', tip, check=False).stdout.strip()
