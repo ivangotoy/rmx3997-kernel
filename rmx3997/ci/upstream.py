@@ -788,8 +788,15 @@ def outcome(stage):
     return 'PASS: built, all acceptance gates passed, released %s' % tag
 
 
+# The job token posts as this user. The tracking issue is one it opened:
+# anyone with an account can open an issue with the same title in a public
+# repository, and the report must not go there.
+ACTIONS_USER = 'forgejo-actions'
+
+
 def open_issues_titled(apiurl, repo, token, title):
-    """Open issues with this title, over every page (the server caps a page at 50)."""
+    """Open issues with this title that the job itself opened, over every page
+    (the server caps a page at 50)."""
     found, page = [], 1
     while True:
         st, issues = api('GET', '%s/repos/%s/issues?state=open&type=issues&limit=50&page=%d'
@@ -798,7 +805,8 @@ def open_issues_titled(apiurl, repo, token, title):
             die('listing issues returned HTTP %d' % st)
         if not issues:
             return found
-        found += [i for i in issues if i['title'] == title]
+        found += [i for i in issues if i['title'] == title
+                  and (i.get('user') or {}).get('login') == ACTIONS_USER]
         page += 1
 
 

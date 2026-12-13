@@ -98,12 +98,22 @@ class ReportIssueLookup(unittest.TestCase):
 
     def test_issue_on_second_page_gets_a_comment(self):
         first = [{'number': n, 'title': 'other %d' % n} for n in range(1, 51)]
-        second = [{'number': 77, 'title': upstream.ISSUE_TITLE}]
+        second = [{'number': 77, 'title': upstream.ISSUE_TITLE, 'user': {'login': 'forgejo-actions'}}]
         posts = self.run_report([first, second])
         self.assertEqual(posts, [('POST', 'https://forge.example/api/v1/repos/owner/repo/issues/77/comments')])
 
     def test_no_issue_creates_one(self):
         posts = self.run_report([[{'number': 1, 'title': 'other'}]])
+        self.assertEqual(posts, [('POST', 'https://forge.example/api/v1/repos/owner/repo/issues')])
+
+    def test_a_newer_issue_from_another_account_is_not_used(self):
+        # the issue list is newest first; anyone can open an issue with the title
+        posts = self.run_report([[{'number': 90, 'title': upstream.ISSUE_TITLE, 'user': {'login': 'someone-else'}},
+                                  {'number': 1, 'title': upstream.ISSUE_TITLE, 'user': {'login': 'forgejo-actions'}}]])
+        self.assertEqual(posts, [('POST', 'https://forge.example/api/v1/repos/owner/repo/issues/1/comments')])
+
+    def test_only_an_issue_from_another_account_means_a_new_one(self):
+        posts = self.run_report([[{'number': 90, 'title': upstream.ISSUE_TITLE, 'user': {'login': 'someone-else'}}]])
         self.assertEqual(posts, [('POST', 'https://forge.example/api/v1/repos/owner/repo/issues')])
 
 
