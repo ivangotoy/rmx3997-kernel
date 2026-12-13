@@ -1731,6 +1731,19 @@ class PreviewTest(unittest.TestCase):
         self.assertIn('carried file not at pin', current)
         self.assertIn('current', current)
 
+    def test_renamed_carried_file_is_changed(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            donor = d / 'donor'
+            self.git('init', '-q', '-b', 'main', str(donor))
+            pin = self.commit(donor, {'common/kept.patch': 'a\nb\nc\nd\n'})
+            self.git('mv', 'common/kept.patch', 'common/moved.patch', cwd=donor)
+            self.git(*self.ID, 'commit', '-q', '-m', 'made-up move', cwd=donor)
+            text = '\n'.join(self.preview(d, {'components': {'donor': {
+                'mode': 'report', 'url': donor.as_uri(), 'ref': 'main', 'pin': pin,
+                'carried': ['common/kept.patch']}}}))
+        self.assertIn('carried files changed: common/kept.patch', text)
+
     def test_bakasu_tip_tag(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)

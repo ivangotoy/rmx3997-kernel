@@ -947,7 +947,9 @@ def cmd_preview(a):
         rng = '%s..%s' % (c['pin'], tip)
         count = int(out('-C', str(d), 'rev-list', '--count', '--no-merges', rng))
         print('%-15s %d commit(s) %s..%s (%s)' % (name, count, c['pin'][:12], tip[:12], c['mode']), flush=True)
-        touched = out('-C', str(d), 'diff', '--name-only', c['pin'], tip).splitlines()
+        # --no-renames: a moved file is named at its old path too, so a renamed
+        # carried or local_modified file is reported, not taken as unchanged
+        touched = out('-C', str(d), 'diff', '--no-renames', '--name-only', c['pin'], tip).splitlines()
         paths = c.get('paths', {})
         vendored, local_mod, outside = [], [], 0
         for p in touched:
