@@ -100,6 +100,27 @@ def manifest_digest(rows):
     return hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest()
 
 
+def tree_manifest(root):
+    """Sorted rows over every file and symlink below root: (relative path,
+    'x' executable file / 'f' other file, sha256) or (path, 'l', link target).
+    Symlinks are recorded, never followed; directories count only through
+    what they hold."""
+    root = Path(root)
+    rows = []
+    for top, dirs, files in os.walk(root):
+        dirs.sort()
+        for name in sorted(files + [d for d in dirs if os.path.islink(os.path.join(top, d))]):
+            p = Path(top) / name
+            rel = str(p.relative_to(root))
+            if p.is_symlink():
+                rows.append([rel, 'l', os.readlink(p)])
+            elif p.is_file():
+                rows.append([rel, 'x' if p.lstat().st_mode & 0o111 else 'f', sha(p)])
+            else:
+                rows.append([rel, 'other', ''])
+    return sorted(rows)
+
+
 # ---------------------------------------------------------------- preflight
 def cmd_preflight(a):
     pins = load_pins()
@@ -110,6 +131,14 @@ def cmd_preflight(a):
             bad.append(name + ': missing')
         elif sha(p.resolve()) != entry['sha256']:
             bad.append(name + ': sha256 differs')
+    for name, entry in pins.get('trees', {}).items():
+        p = expand(entry['path'])
+        if not p.is_dir():
+            bad.append(name + ': tree missing')
+            continue
+        rows = tree_manifest(p)
+        if len(rows) != entry['files'] or manifest_digest(rows) != entry['sha256']:
+            bad.append('%s: tree differs (%d files)' % (name, len(rows)))
     oem = pins['oem_modules']
     rows = oem_manifest(oem['dirs'])
     if len(rows) != oem['count'] or manifest_digest(rows) != oem['manifest_sha256']:
@@ -121,7 +150,8 @@ def cmd_preflight(a):
             bad.append(tool + ': not installed (boot image packaging)')
     if bad:
         die('host inputs: ' + '; '.join(bad))
-    print('host inputs: %d pinned files and %d OEM modules verified' % (len(pins['files']), len(rows)))
+    print('host inputs: %d pinned files, %d toolchain trees and %d OEM modules verified' % (
+        len(pins['files']), len(pins.get('trees', {})), len(rows)))
 
 
 def cmd_record_pins(a):
@@ -129,6 +159,9 @@ def cmd_record_pins(a):
     pins = load_pins()
     for entry in pins['files'].values():
         entry['sha256'] = sha(expand(entry['path']).resolve())
+    for entry in pins.get('trees', {}).values():
+        rows = tree_manifest(expand(entry['path']))
+        entry.update(files=len(rows), sha256=manifest_digest(rows))
     rows = oem_manifest(pins['oem_modules']['dirs'])
     pins['oem_modules'].update(count=len(rows), manifest_sha256=manifest_digest(rows))
     write_atomic(PINS, json.dumps(pins, indent=2) + '\n')

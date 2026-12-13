@@ -1,5 +1,5 @@
 {
-  "description": "Host-local CI inputs on the self-hosted runner. Never committed; identified by SHA-256 and verified before every build. Paths are relative to the runner user's home.",
+  "description": "Host-local CI inputs on the self-hosted runner. Never committed; identified by SHA-256 and verified before every build. Paths are relative to the runner user's home. Toolchain trees are pinned by entry count and a digest over every file (sha256, executable bit) and symlink (target string, not followed) below them.",
   "files": {
     "zyc_clang": {
       "path": "~/.cache/zyc-clang-18.0.0git-20240124/extracted/bin/clang",
@@ -28,6 +28,23 @@
     "avbtool": {
       "path": "~/.local/bin/avbtool",
       "sha256": "1aa6f2b462aa67aa3fdf488bee83ab517de8ad9d8228c7b45c35267ab2cf6781"
+    }
+  },
+  "trees": {
+    "ndk_r23_sysroot": {
+      "path": "~/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts/ndk-r23/toolchains/llvm/prebuilt/linux-x86_64/sysroot",
+      "files": 3195,
+      "sha256": "beefdef51371d05151063bc9fff4b7a708e488b4181a20f037a9f860922d2f06"
+    },
+    "host_clang_r450784e_tree": {
+      "path": "~/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts/clang/host/linux-x86/clang-r450784e",
+      "files": 6405,
+      "sha256": "60ef19aca2e554296a9ee4839f885ff5d6face6c7a5a6a92ce41e0294b1ae711"
+    },
+    "kernel_build_tools_tree": {
+      "path": "~/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts/kernel-build-tools/linux-x86",
+      "files": 143,
+      "sha256": "81c80626315b0b7f9fb4a57b37bd57488b9354cf8417516868126a8ae631c8e7"
     }
   },
   "oem_modules": {

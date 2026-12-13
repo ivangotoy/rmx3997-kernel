@@ -2399,6 +2399,41 @@ class ReleaseGatesOffline(unittest.TestCase):
     def test_preflight_fails_on_missing_tool(self):
         self.fails(self.preflight, self.preflight_pins(), lambda t: None if t == 'bpftool' else '/x')
 
+    def test_preflight_pins_toolchain_trees(self):
+        tree = self.d / 'tree'
+        (tree / 'bin').mkdir(parents=True)
+        (tree / 'bin/cc').write_bytes(b'cc')
+        (tree / 'bin/cc').chmod(0o755)
+        (tree / 'lib').mkdir()
+        (tree / 'lib/a.h').write_bytes(b'header')
+        (tree / 'bin/cc-link').symlink_to('cc')
+        (tree / 'include').symlink_to('lib')
+        path = self.preflight_pins()
+        pins = json.loads(path.read_text())
+        pins['trees'] = {'tree': {'path': str(tree), 'files': 0, 'sha256': ''}}
+        path.write_text(json.dumps(pins))
+        with mock.patch.object(rmx_ci, 'PINS', path):
+            rmx_ci.cmd_record_pins(mock.Mock())
+        self.preflight(path)
+        changes = [
+            lambda: (tree / 'lib/a.h').write_bytes(b'Header'),
+            lambda: (tree / 'bin/cc').chmod(0o644),
+            lambda: ((tree / 'bin/cc-link').unlink(), (tree / 'bin/cc-link').symlink_to('../lib/a.h')),
+            lambda: (tree / 'lib/new.h').write_bytes(b''),
+            lambda: (tree / 'include').unlink(),
+        ]
+        saved = path.read_text()
+        for change in changes:
+            change()
+            self.fails(self.preflight, path)
+            with mock.patch.object(rmx_ci, 'PINS', path):
+                rmx_ci.cmd_record_pins(mock.Mock())
+            self.preflight(path)
+            self.assertNotEqual(path.read_text(), saved)
+            saved = path.read_text()
+        tree.rename(self.d / 'moved')
+        self.fails(self.preflight, path)
+
     def test_oem_manifest_lists_only_modules(self):
         self.preflight_pins()
         rows = rmx_ci.oem_manifest([str(self.d / 'oem')])

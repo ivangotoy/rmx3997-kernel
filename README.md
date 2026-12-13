@@ -126,8 +126,10 @@ reproduce it byte for byte. `rmx3997/ci/build.sh STAGE` is the build: ZyC Clang
 18 with LLD, Full LTO, `-j16` inside a systemd scope (MemoryHigh 12G,
 MemoryMax 16G) under a resource guard that aborts before host memory runs out.
 
-The toolchain, the host Clang/pahole and the stock OEM module corpus used for
-the ABI checks are host-local inputs pinned in `rmx3997/ci/host-inputs.json`;
+The toolchain, pahole, the whole host Clang r450784e, NDK r23 sysroot and
+kernel-build-tools trees (every file and symlink below them) and the stock OEM
+module corpus used for the ABI checks are host-local inputs pinned in
+`rmx3997/ci/host-inputs.json`;
 they are not in the repository, so a bare clone is not a complete build
 environment.
 
@@ -171,7 +173,8 @@ One run does the following, and any failed gate fails the run:
 
 1. Checks out the exact commit, optionally pinned with the `expected_sha` input.
 2. Verifies the host-local inputs against `rmx3997/ci/host-inputs.json`: ZyC
-   Clang 18 and LLD, the host Clang and pahole, the stock OEM module corpus
+   Clang 18 and LLD, the host Clang and pahole, the whole host Clang r450784e,
+   NDK r23 sysroot and kernel-build-tools trees, the stock OEM module corpus
    (489 files). None of these are in the repository.
 3. Freshness gate (`python3 rmx3997/ci/upstream.py fresh`): compares every pin
    in `rmx3997/ci/upstreams.json` with the live head of its upstream and prints
