@@ -287,6 +287,26 @@ def subjects(cdir, rng, limit=40):
     return s[:limit] + (['- ... %d more' % (len(s) - limit)] if len(s) > limit else [])
 
 
+def carried_state(name, c, tip):
+    """Whether pin..tip of a moved report donor touches its carried files: a
+    move that leaves them unchanged needs only a reviewed pin update. Returns
+    (pin_only, text); a failed check says so and never changes the run."""
+    try:
+        d = cache(name, c['url'], [c['ref']])
+        missing = [p for p in c['carried'] if git('-C', str(d), 'cat-file', '-e', '%s:%s' % (c['pin'], p),
+                                                  check=False).returncode]
+        if missing:
+            return False, 'carried check failed: not at pin %s: %s' % (c['pin'][:12], ', '.join(missing))
+        # --no-renames: a moved carried file counts as changed (as in preview)
+        touched = out('-C', str(d), 'diff', '--no-renames', '--name-only', c['pin'], tip).splitlines()
+    except SystemExit:
+        return False, 'carried check failed (see run log)'
+    changed = [p for p in c['carried'] if p in touched]
+    if changed:
+        return False, 'carried files changed: ' + ', '.join(changed)
+    return True, 'carried files unchanged %s..%s' % (c['pin'][:12], tip[:12])
+
+
 def commit(ws, msg):
     git(*IDENT, 'commit', '-q', '--no-verify', '-m', msg, cwd=ws)
 
@@ -328,6 +348,9 @@ def cmd_candidate(a):
         if c['mode'] in ('report', 'release'):
             res['status'] = 'report'
             res['detail'] = c.get('note', 'manual update')
+            if c.get('carried'):
+                res['pin_only'], said = carried_state(name, c, r['tip'])
+                res['detail'] += '; ' + said
             continue
         cdir = caches['aosp' if c['mode'] != 'subtree' else name]
         tip = tip_of(cdir, c['ref'])
@@ -406,7 +429,8 @@ def cmd_candidate(a):
         commit(ws, 'upstream: record pins (%s)' % ', '.join(applied))
     # A component that moved upstream and was not applied leaves the tree
     # behind: the run fails here and nothing is built, tagged or released.
-    blocked = ['%s: %s%s' % (r['name'], 'needs a manual port and pin update; '
+    blocked = ['%s: %s%s' % (r['name'], ('needs a reviewed pin update; ' if r.get('pin_only') else
+                                         'needs a manual port and pin update; ')
                              if r['status'] == 'report' else '', r.get('detail') or r['status'])
                for r in results if r['status'] not in ('current', 'applied')]
     state = {'base': base, 'components': results, 'changed': bool(applied) and not blocked,

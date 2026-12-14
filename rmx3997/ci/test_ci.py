@@ -1210,6 +1210,117 @@ class ThirdPartySubtreesNeedReview(unittest.TestCase):
                 self.assertIn('%s: pin %s NOT verified' % (name, manifest['components'][name]['pin'][:12]), said)
 
 
+class CandidateReportCarried(unittest.TestCase):
+    """A moved report donor with carried files (BBRv3, DroidSpaces) still stops
+    the weekly run, and the candidate and the posted report say whether the
+    move touched those files: unchanged means only a reviewed pin update."""
+    ID = ['-c', 'user.name=Made Up', '-c', 'user.email=made-up@example.invalid']
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(['git', *a], cwd=cwd, env=upstream.GIT_ENV, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(self, repo, files):
+        for name, text in files.items():
+            Path(repo, name).parent.mkdir(parents=True, exist_ok=True)
+            Path(repo, name).write_text(text)
+            self.git('add', name, cwd=repo)
+        self.git(*self.ID, 'commit', '-q', '-m', 'made-up', cwd=repo)
+        return self.git('rev-parse', 'HEAD', cwd=repo)
+
+    def candidate(self, d, tips, broken=()):
+        """Donor 'same' moves outside its carried file, 'kept' moves it; a
+        donor in broken has a cache that cannot be fetched."""
+        manifest, rows, caches = {'components': {}}, [], {}
+        for name, files in tips.items():
+            up = d / name
+            self.git('init', '-q', '-b', 'main', str(up))
+            pin = self.commit(up, {'common/kept.patch': '1\n', 'common/other.patch': '1\n'})
+            tip = self.commit(up, files)
+            manifest['components'][name] = {'mode': 'report', 'url': up.as_uri(), 'ref': 'main', 'pin': pin,
+                                            'carried': ['common/kept.patch'], 'note': 'by hand'}
+            rows.append({'name': name, 'pin': pin, 'tip': tip, 'new': True})
+            caches[name] = d / (name + '.git')
+            self.git('clone', '-q', '--bare', str(up), str(caches[name]))
+        rmx = d / 'rmx'
+        self.git('init', '-q', '-b', 'main', str(rmx))
+        main = self.commit(rmx, {upstream.MANIFEST: json.dumps(manifest)})
+        caches['rmx'] = d / 'rmx.git'
+        self.git('clone', '-q', '--bare', str(rmx), str(caches['rmx']))
+        stage = d / 'stage'
+        stage.mkdir()
+        (stage / 'check.json').write_text(json.dumps(rows))
+
+        def cache(name, *a, **k):
+            if name in broken:
+                upstream.die('git fetch: made-up network failure')
+            return caches[name]
+
+        env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+        with mock.patch.object(upstream, 'load', return_value=manifest), \
+                mock.patch.object(upstream, 'cache', cache), \
+                mock.patch.object(upstream, 'IDENT', self.ID), \
+                mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'), \
+                self.assertRaises(SystemExit) as e:
+            upstream.cmd_candidate(mock.Mock(stage=str(stage), repo_url='made-up', expect_main=main))
+        self.assertEqual(e.exception.code, 1)
+        cand = json.loads((stage / 'candidate.json').read_text())
+        rows = {r['name']: r for r in rows}
+        return stage, cand, rows
+
+    def report(self, stage):
+        posts = []
+
+        def api(method, url, token, data=None):
+            if method == 'GET':
+                return 200, []
+            posts.append(data['body'])
+            return 201, {}
+
+        args = mock.Mock(stage=str(stage), api='https://forge.example/api/v1', repo='owner/repo',
+                         repo_url='https://forge.example/owner/repo.git', run_url='https://forge.example/run/1')
+        with mock.patch.object(upstream, 'api', api), mock.patch.dict('os.environ', {'TOKEN': 't'}), \
+                mock.patch('builtins.print'), self.assertRaises(SystemExit):
+            upstream.cmd_report(args)
+        self.assertEqual(len(posts), 1)
+        return posts[0]
+
+    def test_unchanged_carried_files_mean_a_pin_update(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage, cand, rows = self.candidate(Path(d), {'same': {'common/other.patch': '2\n'}})
+            body = self.report(stage)
+        pin, tip = rows['same']['pin'], rows['same']['tip']
+        row = cand['components'][0]
+        self.assertEqual(row['status'], 'report')
+        self.assertIn('carried files unchanged %s..%s' % (pin[:12], tip[:12]), row['detail'])
+        self.assertEqual(cand['blocked'], ['same: needs a reviewed pin update; by hand; carried files '
+                                           'unchanged %s..%s' % (pin[:12], tip[:12])])
+        self.assertNotIn('manual port', body)
+        self.assertIn('carried files unchanged %s..%s' % (pin[:12], tip[:12]), body)
+
+    def test_changed_carried_file_needs_a_port(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage, cand, _ = self.candidate(Path(d), {'kept': {'common/kept.patch': '2\n'}})
+            body = self.report(stage)
+        self.assertIn('carried files changed: common/kept.patch', cand['components'][0]['detail'])
+        self.assertTrue(cand['blocked'][0].startswith('kept: needs a manual port and pin update; '))
+        self.assertIn('carried files changed: common/kept.patch', body)
+
+    def test_failed_carried_check_is_reported_and_changes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage, cand, _ = self.candidate(Path(d), {'same': {'common/other.patch': '2\n'},
+                                                      'gone': {'common/other.patch': '2\n'}},
+                                            broken=('gone',))
+            body = self.report(stage)
+        detail = {r['name']: r['detail'] for r in cand['components']}
+        self.assertEqual(detail['gone'], 'by hand; carried check failed (see run log)')
+        self.assertIn('carried files unchanged', detail['same'])
+        self.assertEqual(len(cand['blocked']), 2)
+        self.assertTrue(cand['blocked'][1].startswith('gone: needs a manual port and pin update; '))
+        self.assertFalse(cand['changed'])
+        self.assertIn('carried check failed', body)
+
+
 class LatestReleaseLookup(unittest.TestCase):
     """The GitHub releases/latest lookup (zyc-clang, check and fresh) repeats a
     transient failure; a rate limit fails at once with a FAIL line."""

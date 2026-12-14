@@ -292,8 +292,12 @@ pushed):
   files such as Makefile, Kbuild and Kconfig, absolute-path includes,
   `.incbin`), then ported by hand with a pin update.
   `python3 -I rmx3997/ci/upstream.py verify` still checks their vendored files.
-- BBRv3, DroidSpaces, ZyC Clang: never applied automatically; they need a
-  manual port and a pin update.
+- BBRv3, DroidSpaces: never applied automatically. The weekly run says
+  whether the move changed a donor file listed as `carried` in
+  `upstreams.json`: when none changed, the move needs only a reviewed pin
+  update; otherwise a manual port and a pin update.
+- ZyC Clang: never applied automatically; it needs a manual port and a pin
+  update.
 - AnyKernel3: never applied automatically; a new upstream commit needs a
   reviewed pin update, and the build then ships that stock tree. A release of
   the weekly job names such a pin change in its notes and History row.
