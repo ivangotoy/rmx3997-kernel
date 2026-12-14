@@ -188,6 +188,53 @@ class ReportTextIsInert(unittest.TestCase):
             cells = re.split(r'(?<!\\)\|', self.outside_code(row[0].replace('\\|', '')))[1:-1]
             self.assertEqual(len(cells), 4, row[0])
 
+    def test_moved_rows_not_applied_link_their_upstream_diff(self):
+        pin, tip = '1' * 40, '2' * 40
+        manifest = {'components': {
+            'gh': {'mode': 'report', 'url': 'https://github.com/made-up/donor', 'ref': 'main'},
+            'gl': {'mode': 'report', 'url': 'https://gitlab.com/made-up/donor.git', 'ref': 'main'},
+            'aosp': {'mode': 'lts-merge', 'url': 'https://android.googlesource.com/kernel/common', 'ref': 'x'},
+            'forge': {'mode': 'subtree', 'url': 'https://forge.example/owner/fork', 'ref': 'main'},
+            'done': {'mode': 'subtree', 'url': 'https://forge.example/owner/done', 'ref': 'main'},
+            'tool': {'mode': 'release', 'github': 'made-up/tool'}}}
+        rows = [dict(name='gh', status='report', detail='by hand'), dict(name='gl', status='report'),
+                dict(name='aosp', status='conflict', detail='conflicts: Makefile'),
+                dict(name='forge', status='skipped', detail='branch moved during the run'),
+                dict(name='done', status='applied', commits=['- 1234567 made-up'])]
+        rows = [dict(r, mode=manifest['components'][r['name']]['mode'], pin=pin, tip=tip) for r in rows]
+        rows.append({'name': 'tool', 'mode': 'release', 'pin': 'v1', 'tip': '`|@victim`|x', 'status': 'report'})
+        posts = []
+
+        def api(method, url, token, data=None):
+            if method == 'GET':
+                return 200, []
+            posts.append(data['body'])
+            return 201, {}
+
+        with tempfile.TemporaryDirectory() as d:
+            stage = Path(d)
+            (stage / 'candidate.json').write_text(json.dumps({
+                'base': 'b' * 40, 'changed': False, 'blocked': ['made-up'], 'components': rows}))
+            args = mock.Mock(stage=str(stage), api='https://forge.example/api/v1', repo='owner/repo',
+                             repo_url='https://forge.example/owner/repo.git', run_url='https://forge.example/run/1')
+            with mock.patch.object(upstream, 'api', api), mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.dict('os.environ', {'TOKEN': 't'}), \
+                    mock.patch('builtins.print'), self.assertRaises(SystemExit):
+                upstream.cmd_report(args)
+        body = posts[0]
+        row = {l.split(' | ')[0][2:]: l for l in body.splitlines() if l.startswith('| ') and ' | ' in l}
+        self.assertIn('https://github.com/made-up/donor/compare/%s...%s' % (pin, tip), row['gh'])
+        self.assertIn('https://gitlab.com/made-up/donor/-/compare/%s...%s' % (pin, tip), row['gl'])
+        self.assertIn('https://android.googlesource.com/kernel/common/+log/%s..%s' % (pin, tip), row['aosp'])
+        self.assertIn('https://forge.example/owner/fork/compare/%s...%s' % (pin, tip), row['forge'])
+        self.assertNotIn('https://', row['done'])
+        self.assertNotIn('https://', row['tool'])
+        self.assertNotIn('](', self.outside_code(body))
+        for name in row:
+            if name in manifest['components']:
+                cells = re.split(r'(?<!\\)\|', self.outside_code(row[name].replace('\\|', '')))[1:-1]
+                self.assertEqual(len(cells), 4, row[name])
+
 
 class AvbInfoFields(unittest.TestCase):
     """Missing avbtool fields fail with a FAIL line, not an AttributeError."""

@@ -848,6 +848,23 @@ def inert(text, cell=False):
     return span.replace('|', '\\|') if cell else span
 
 
+def compare_url(c, pin, tip):
+    """Web link to the upstream diff pin..tip, for the review of a moved
+    component the run did not apply. Built from the tracked manifest url and
+    full commit ids only: a release tip is a third-party tag name."""
+    if not c or not all(re.fullmatch(r'[0-9a-f]{40}', x or '') for x in (pin, tip)):
+        return None
+    u = urllib.parse.urlsplit(c.get('url') or '')
+    if u.scheme != 'https' or not u.hostname:
+        return None
+    base = 'https://%s%s' % (u.hostname, re.sub(r'\.git$', '', u.path.rstrip('/')))
+    if u.hostname.endswith('.googlesource.com'):
+        return '%s/+log/%s..%s' % (base, pin, tip)
+    if u.hostname == 'gitlab.com':
+        return '%s/-/compare/%s...%s' % (base, pin, tip)
+    return '%s/compare/%s...%s' % (base, pin, tip)
+
+
 def cmd_report(a):
     stage = Path(a.stage)
     token = os.environ['TOKEN']
@@ -856,9 +873,13 @@ def cmd_report(a):
     cand = json.loads((stage / 'candidate.json').read_text()) if (stage / 'candidate.json').exists() else None
     rows = cand['components'] if cand else json.loads((stage / 'check.json').read_text())
     lines += ['| Component | Pinned | Upstream | Result |', '| --- | --- | --- | --- |']
+    components = load()['components']
     for r in rows:
         st = r.get('status', 'new' if r.get('new') else 'current')
         detail = (' - ' + inert(r['detail'], cell=True)) if r.get('detail') else ''
+        link = compare_url(components.get(r['name']), r['pin'], r['tip']) \
+            if st not in ('current', 'applied') and r['pin'] != r['tip'] else None
+        detail += (' - ' + link) if link else ''
         # tip of a release-mode component is a GitHub tag name: third-party text too
         lines.append('| %s | %s | %s | %s%s |' % (r['name'], inert(r['pin'][:12], cell=True),
                                                   inert(r['tip'][:12], cell=True), st, detail))
