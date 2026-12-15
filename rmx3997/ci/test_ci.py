@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -3452,6 +3453,157 @@ class ReleaseGatesOffline(unittest.TestCase):
         image = b'\0' * 100 + decoy + b'\0' * 50 + blob + b'tail'
         self.assertEqual(rmx_ci.btf_from_image(image), blob)
         self.fails(rmx_ci.btf_from_image, b'\0' * 4096)
+
+
+class KallsymsSymbolHide(unittest.TestCase):
+    """scripts/kallsyms.c --ksu-susfs-symbol-hide drops the KernelSU and SUSFS names on its
+    lists from the table it writes and keeps every other symbol. The host-built tool is run
+    on a symbol list that holds the root-manager names next to stock look-alikes, and the
+    table it writes is decoded."""
+    SRC = CI.parents[1] / 'scripts/kallsyms.c'
+
+    # the range symbols kallsyms needs: first and last of the text and the inittext range
+    RANGES = (('T', '_stext'), ('T', '_etext'), ('T', '_sinittext'), ('T', '_einittext'))
+    # BakaSU names the lists did not carry, with the compiler variants a linked image shows
+    ROOT_MANAGER = (
+        ('T', '__initstub__kmod_kernelsu__758_352_kernelsu_init6'),
+        ('t', '__initstub__kmod_kernelsu__758_352_kernelsu_init6.cfi'),
+        ('d', '__param_string_block_modules'),
+        ('b', 'access_write'),
+        ('d', 'cached_zygote_next_sid'),
+        ('d', 'cfi_suffix'),
+        ('b', 'context_struct_compute_av_fn'),
+        ('t', 'crown_manager'),
+        ('t', 'detect_conflict_thread'),
+        ('t', 'detect_conflict_thread.cfi_jt'),
+        ('t', 'do_dynamic_manager'),
+        ('t', 'do_dynamic_manager.cfi_jt'),
+        ('t', 'do_get_full_version'),
+        ('t', 'do_get_full_version.cfi_jt'),
+        ('t', 'do_get_hook_type'),
+        ('t', 'do_get_hook_type.cfi_jt'),
+        ('t', 'do_get_kernel_patch_implement'),
+        ('t', 'do_get_kernel_patch_implement.cfi_jt'),
+        ('t', 'do_get_managers'),
+        ('t', 'do_get_managers.cfi_jt'),
+        ('T', 'do_ksu_load_allow_list'),
+        ('t', 'do_ksu_load_allow_list.cfi_jt'),
+        ('T', 'do_track_throne'),
+        ('t', 'do_track_throne.cfi_jt'),
+        ('d', 'dynamic_manager'),
+        ('T', 'get_pkg_from_apk_path'),
+        ('t', 'has_v1_signature_file'),
+        ('B', 'init_session_keyring'),
+        ('t', 'is_ksud_exists'),
+        ('T', 'is_manager'),
+        ('b', 'kallsyms_on_each_symbol_fn'),
+        ('B', 'kernel_patch_type'),
+        ('b', 'ksuflags_override'),
+        ('b', 'ksuver_override'),
+        ('t', 'manage_try_umount'),
+        ('t', 'manage_try_umount.cfi_jt'),
+        ('t', 'my_write_access'),
+        ('t', 'my_write_access.cfi_jt'),
+        ('b', 'orig_access_write'),
+        ('T', 'phys_from_virt'),
+        ('t', 'release_perm_data'),
+        ('t', 'release_perm_data.cfi_jt'),
+        ('T', 'scan_call_to'),
+        ('t', 'security_compute_av_user_with_policy'),
+        ('t', 'security_context_to_sid_with_policy'),
+        ('b', 'security_dump_masked_av_fn'),
+        ('t', 'security_sid_to_context_with_policy'),
+        ('b', 'selinux_write_op'),
+        ('T', 'setup_ksu_cred_selinux'),
+        ('T', 'setup_ksu_cred_session_keyring'),
+        ('t', 'stop_init_rc_hook'),
+        ('b', 'symbol_region'),
+    )
+    # names the lists already carried
+    ALREADY = (
+        ('T', 'ksu_handle_execveat'),
+        ('T', 'susfs_init'),
+        ('T', '__initcall__kmod_kernelsu__355_187_kernelsu_init6'),
+        ('T', 'is_manager_apk'),
+        ('T', 'is_ksu_domain'),
+        ('T', 'setup_ksu_cred'),
+        ('d', 'throne_tracker_mutex'),
+        ('T', 'try_umount'),
+        ('T', 'is_zygote'),
+    )
+    # stock symbols a broader rule would drop; the first ones are resolved by name at run time
+    STOCK = (
+        ('T', 'kallsyms_on_each_symbol'),
+        ('d', 'write_op'),
+        ('t', 'context_struct_compute_av'),
+        ('T', 'security_compute_av_user'),
+        ('T', 'security_context_to_sid'),
+        ('T', 'security_sid_to_context'),
+        ('t', 'sel_write_access'),
+        ('T', 'install_session_keyring_to_cred'),
+        ('d', '__param_string_nfs4_unique_id'),
+        ('T', '__initstub__kmod_kallsyms__540_864_kallsyms_init6'),
+        ('t', '__initstub__kmod_kallsyms__540_864_kallsyms_init6.cfi'),
+        ('T', '__initstub__kmod_binder__593_7287_binder_init6'),
+        ('T', 'setup_arch'),
+        ('T', 'setup_per_cpu_areas'),
+        ('T', 'do_exit'),
+        ('t', 'do_sys_poll'),
+        ('t', 'count'),
+        ('T', 'strchrnul'),
+        ('t', '_copy_from_user'),
+        ('t', 'uaccess_ttbr0_enable'),
+        ('t', 'uaccess_ttbr0_disable'),
+        ('T', 'start_kernel'),
+    )
+
+    def symbols(self):
+        return self.RANGES[:1] + self.ROOT_MANAGER + self.ALREADY + self.STOCK + self.RANGES[1:]
+
+    def table_names(self, tool, args, symbols):
+        """Run the built tool on the symbol list; return the names of the table it writes."""
+        text = ''.join('%016x %s %s\n' % (0x100000 + 0x100 * i, t, n) for i, (t, n) in enumerate(symbols))
+        r = subprocess.run([str(tool)] + args, input=text, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.splitlines()
+        i = lines.index('kallsyms_token_table:')
+        tokens = [l[l.index('"') + 1:l.rindex('"')] for l in lines[i + 1:i + 257]]
+        count = int(lines[lines.index('kallsyms_num_syms:') + 1].split()[1])
+        names = []
+        for l in lines[lines.index('kallsyms_names:') + 1:]:
+            if not l.startswith('\t.byte'):
+                break
+            b = [int(x.strip(','), 16) for x in l.split()[1:]]
+            names.append(''.join(tokens[x] for x in b[1:1 + b[0]])[1:])
+        self.assertEqual(len(names), count)
+        return names
+
+    def build(self, d):
+        cc = shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')
+        if not cc:
+            self.skipTest('no host C compiler')
+        tool = Path(d, 'kallsyms')
+        r = subprocess.run([cc, '-O2', '-o', str(tool), str(self.SRC)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return tool
+
+    @unittest.skipUnless(SRC.exists(), 'kernel tree not in this tree')
+    def test_root_manager_names_are_dropped_and_stock_names_stay(self):
+        self.maxDiff = None
+        symbols = self.symbols()
+        with tempfile.TemporaryDirectory() as d:
+            names = self.table_names(self.build(d), ['--ksu-susfs-symbol-hide'], symbols)
+        expected = [n for t, n in symbols if (t, n) in self.RANGES + self.STOCK]
+        self.assertEqual(sorted(set(names) - set(expected)), [], 'root-manager names kept in the table')
+        self.assertEqual(sorted(set(expected) - set(names)), [], 'stock names dropped from the table')
+        self.assertEqual(names, expected)
+
+    @unittest.skipUnless(SRC.exists(), 'kernel tree not in this tree')
+    def test_without_the_flag_every_symbol_stays(self):
+        symbols = self.symbols()
+        with tempfile.TemporaryDirectory() as d:
+            names = self.table_names(self.build(d), [], symbols)
+        self.assertEqual(names, [n for t, n in symbols])
 
 
 if __name__ == '__main__':
