@@ -232,7 +232,9 @@ def tip_of(d, ref):
 # --------------------------------------------------------------- candidate
 def apply_subtree(ws, cdir, c, pin, tip):
     """3-way apply upstream pin..tip of the mapped paths. Returns (status, detail)."""
-    touched = out('-C', str(cdir), 'diff', '--name-only', pin, tip).splitlines()
+    # --no-renames: a manual_paths file that upstream renames is named at its
+    # old path too, so the move needs a manual port (as in preview)
+    touched = out('-C', str(cdir), 'diff', '--no-renames', '--name-only', pin, tip).splitlines()
     manual = [p for p in touched if any(p.startswith(x) for x in c.get('manual_paths', []))]
     if manual:
         return 'manual', 'changed upstream files need a manual port: ' + ', '.join(manual)

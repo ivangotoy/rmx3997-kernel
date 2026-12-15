@@ -1257,6 +1257,68 @@ class ThirdPartySubtreesNeedReview(unittest.TestCase):
                 self.assertIn('%s: pin %s NOT verified' % (name, manifest['components'][name]['pin'][:12]), said)
 
 
+class SubtreeManualPathRenamed(unittest.TestCase):
+    """A subtree file under manual_paths that upstream renames to a path
+    outside them still needs a manual port: the candidate step names it by
+    its old path instead of applying the rename."""
+    ID = ['-c', 'user.name=Made Up', '-c', 'user.email=made-up@example.invalid']
+
+    def git(self, *a, cwd=None):
+        return subprocess.run(['git', *a], cwd=cwd, env=upstream.GIT_ENV, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def test_renamed_manual_path_file_is_not_applied(self):
+        build = 'obj-y += made_up.o\nccflags-y += -DMADE_UP=1\n' * 8
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            up = d / 'up'
+            self.git('init', '-q', '-b', 'main', str(up))
+            (up / 'src').mkdir()
+            (up / 'src/Kbuild').write_text(build)
+            (up / 'src/made_up.c').write_text('int made_up;\n')
+            self.git('add', '.', cwd=up)
+            self.git(*self.ID, 'commit', '-q', '-m', 'made-up', cwd=up)
+            pin = self.git('rev-parse', 'HEAD', cwd=up)
+            self.git('mv', 'src/Kbuild', 'src/build.mk', cwd=up)
+            self.git(*self.ID, 'commit', '-q', '-m', 'made-up rename', cwd=up)
+            tip = self.git('rev-parse', 'HEAD', cwd=up)
+            manifest = {'components': {'forkmod': {
+                'mode': 'subtree', 'url': up.as_uri(), 'ref': 'main', 'pin': pin,
+                'paths': {'src/': 'drivers/forkmod/'}, 'manual_paths': ['src/Kbuild']}}}
+            caches = {'forkmod': d / 'up.git', 'rmx': d / 'rmx.git'}
+            self.git('clone', '-q', '--bare', str(up), str(caches['forkmod']))
+            rmx = d / 'rmx'
+            self.git('init', '-q', '-b', 'main', str(rmx))
+            (rmx / 'drivers/forkmod').mkdir(parents=True)
+            (rmx / 'drivers/forkmod/Kbuild').write_text(build)
+            (rmx / 'drivers/forkmod/made_up.c').write_text('int made_up;\n')
+            Path(rmx, upstream.MANIFEST).parent.mkdir(parents=True)
+            Path(rmx, upstream.MANIFEST).write_text(json.dumps(manifest))
+            self.git('add', '.', cwd=rmx)
+            self.git(*self.ID, 'commit', '-q', '-m', 'made-up', cwd=rmx)
+            main = self.git('rev-parse', 'HEAD', cwd=rmx)
+            self.git('clone', '-q', '--bare', str(rmx), str(caches['rmx']))
+            stage = d / 'stage'
+            stage.mkdir()
+            (stage / 'check.json').write_text(json.dumps([{'name': 'forkmod', 'pin': pin, 'tip': tip,
+                                                            'new': True}]))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.object(upstream, 'cache', lambda name, *a, **k: caches[name]), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'):
+                try:
+                    upstream.cmd_candidate(mock.Mock(stage=str(stage), repo_url='made-up', expect_main=main))
+                except SystemExit:
+                    pass
+            cand = json.loads((stage / 'candidate.json').read_text())
+            row = cand['components'][0]
+            self.assertEqual(row['status'], 'manual', row)
+            self.assertIn('src/Kbuild', row['detail'])
+            self.assertFalse(cand['changed'])
+            self.assertTrue((stage / 'src/drivers/forkmod/Kbuild').is_file())
+
+
 class CandidateReportCarried(unittest.TestCase):
     """A moved report donor with carried files (BBRv3, DroidSpaces) still stops
     the weekly run, and the candidate and the posted report say whether the
