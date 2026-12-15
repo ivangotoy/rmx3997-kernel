@@ -4,10 +4,8 @@ The release has three files: the AnyKernel3 ZIP, its SHA-256 checksum and its SS
 
 ## Changes in this release
 
-- `aosp-security` (`android13-5.15`): `aead46e2`..`83337058`, 1 fix not yet in the LTS branch, still Linux 5.15.227. IPsec bundle creation reads the route's network device under RCU, so a device that goes away during `xfrm_bundle_create` or the dummy bundle path is no longer used after it is freed. Exported symbol CRCs and the stock struct layouts are unchanged.
-- `bakasu` (`main`): `756ffdd5`..`f0b56663`, KSU_VERSION 35606, version name `v4.2.0-rc3-ci29`. The range changes ksud (dependency update; saved props kept with mode 0600), the manager (the fork release key counts as an official signature), the fork's documentation and CI; the kernel source is unchanged.
-- `nomount` (`main`): `7a18fec3`..`7d4524bf` from the owner's fork `ivangotoy/nomount`, still NoMount protocol 23; install the matching metamodule release `v2.3.1-1098-4216f10-dev-ci19` (versionCode 1098), built from the same kernel source. A request can now carry a batch of up to 1 MiB instead of one 4 KiB page (the kernel still takes it as one private copy before it parses it), module load accepts alias collisions, already-hooked dentries are skipped, dentry invalidation is skipped under purely virtual parents, the virtual topology boundary is resolved top-down, and revalidation and rule cache lookups reuse the cached backing inode and rule data. The local corrections are kept.
-- `bbrv3` and `droidspaces`: pins moved to `c25b0bc5` and `7a4822dc` after review; the carried patches are unchanged.
+- BakaSU symbol hiding: the kernel symbol table no longer carries the BakaSU names that the hiding list in `scripts/kallsyms.c` lacked, among them the `__initstub__` form of the kernelsu init stub, the `setup_ksu_cred_*` helpers, the supercall dispatch handlers and the `selinux_hide` statics. Every added entry is a whole name, which covers its `.cfi` and `.cfi_jt` variants, and no stock object of this kernel defines any of them.
+- `nomount` (`main`): `7d4524bf`..`9da2115e` from the owner's fork `ivangotoy/nomount`, still NoMount protocol 23; the range changes only the fork's module CI script, so the kernel source is unchanged and the matching metamodule release `v2.3.1-1098-4216f10-dev-ci19` (versionCode 1098) still applies.
 
 ## Kernel features
 
