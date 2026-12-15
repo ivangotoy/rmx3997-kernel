@@ -63,7 +63,7 @@
       "mode": "subtree",
       "url": "https://git.digtvbg.com/ivangotoy/nomount",
       "ref": "main",
-      "pin": "7a18fec3d5a91a42a5a9f436f5e7e9bf26ce6c55",
+      "pin": "7d4524bf4c8393eb9591ea89545d76d25c608a9a",
       "paths": {
         "kernel/src/": "fs/nomount/"
       },
