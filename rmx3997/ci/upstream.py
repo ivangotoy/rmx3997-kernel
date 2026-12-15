@@ -539,7 +539,9 @@ def other_changes(ws, prev, base, limit=40):
         print('previous release %s is not in the candidate history; no "Other changes" list'
               % (prev or 'commit')[:12], flush=True)
         return []
-    r = git('log', '--first-parent', '--diff-merges=first-parent', '--name-only',
+    # --no-renames: a shipped file moved out of the kernel tree is named at
+    # its old path too, so that commit is listed
+    r = git('log', '--first-parent', '--diff-merges=first-parent', '--no-renames', '--name-only',
             '--format=%x00%s', '%s..%s' % (prev, base), cwd=ws, check=False)
     if r.returncode:
         print('git log %s..%s failed; no "Other changes" list' % (prev[:12], base[:12]), flush=True)

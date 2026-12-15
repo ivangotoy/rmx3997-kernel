@@ -2475,6 +2475,37 @@ class OtherChanges(unittest.TestCase):
         self.assertNotIn('record pins', text)
         self.assertIn('fs: hand-landed fix {1}', text.format(kernel='k', version='v', commit='c', zip_sha256='s'))
 
+    def test_plan_release_lists_a_shipped_file_moved_out_of_the_tree(self):
+        notes = ('Kernel {kernel} at {commit}\n\n## Changes in this release\n\n- old\n\n'
+                 '## Kernel features\n\nLinux {version}\n')
+        readme = ('# made-up kernel - Linux 5.15.1\n\n| Kernel | Linux 5.15.1, GKI |\n\n'
+                  '| Release | Kernel | Change |\n| --- | --- | --- |\n| `rmx3997-v1` | 5.15.1 | first |\n')
+        manifest = {'components': {'bakasu': {'mode': 'subtree', 'ref': 'main', 'pin': '2' * 40}}}
+        with tempfile.TemporaryDirectory() as d:
+            ws = self.repo(Path(d, 'stage'))
+            stage = ws.parent
+            self.commit(ws, 'Makefile', 'VERSION = 5\nPATCHLEVEL = 15\nSUBLEVEL = 1\n', 'init')
+            self.commit(ws, 'drivers/made_up/helper.c', 'int made_up_helper_line;\n' * 20, 'helper')
+            self.commit(ws, 'README.md', readme, 'readme')
+            self.commit(ws, 'rmx3997/ci/release-notes.md', notes, 'notes')
+            prev = self.commit(ws, upstream.MANIFEST, json.dumps(manifest), 'README and release notes: rmx3997-v1')
+            (ws / 'rmx3997/development').mkdir()
+            upstream.git('mv', 'drivers/made_up/helper.c', 'rmx3997/development/helper.c', cwd=ws)
+            upstream.git(*self.ID, 'commit', '-q', '-m', 'drivers: move the made-up helper out of the build', cwd=ws)
+            base = upstream.out('rev-parse', 'HEAD', cwd=ws)
+            self.commit(ws, 'drivers/kernelsu/x.c', 'int x;\n', 'upstream: bakasu 1111..2222')
+            cand = {'base': base, 'changed': True, 'components': [
+                {'name': 'bakasu', 'status': 'applied', 'pin': '1' * 40, 'tip': '2' * 40, 'count': 1}]}
+            (stage / 'candidate.json').write_text(json.dumps(cand))
+            env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            with mock.patch.object(upstream, 'next_tag', return_value=('rmx3997-v2', prev)), \
+                    mock.patch.object(upstream, 'IDENT', self.ID), \
+                    mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'):
+                upstream.cmd_plan_release(mock.Mock(stage=str(stage), repo_url='https://forge.example/o/r.git'))
+            text = (ws / 'rmx3997/ci/release-notes.md').read_text()
+        self.assertIn('- Other changes on main since the previous release:\n'
+                      '  - drivers: move the made-up helper out of the build\n\n## Kernel', text)
+
     def test_plan_release_updates_the_susfs_feature_line_only(self):
         notes = 'Kernel {kernel}\n\n## Changes in this release\n\n- old\n\n## Kernel features\n'
         row = '| `rmx3997-v1` | 5.15.1 | Upstream update: SUSFS `aaaaaaaa` (v2.4.0) |\n'
