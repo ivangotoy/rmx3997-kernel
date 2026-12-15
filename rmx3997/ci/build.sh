@@ -2,7 +2,8 @@
 # Build the RMX3997 kernel from a clean checkout into "$1/out".
 #
 # Same toolchain, make variables and environment as the phone-verified
-# deliveries, with host-local paths taken from host-inputs.json roots.
+# deliveries. The host-local toolchain paths are fixed below; they must be
+# the paths pinned in host-inputs.json, which rmx_ci.py preflight verifies.
 # The build runs in a systemd user scope (MemoryHigh=12G, MemoryMax=16G)
 # under rmx3997/development/resource-guard.py, which aborts the whole build
 # before host memory or swap is exhausted; make itself runs in the
