@@ -235,6 +235,38 @@ class ReportTextIsInert(unittest.TestCase):
                 cells = re.split(r'(?<!\\)\|', self.outside_code(row[name].replace('\\|', '')))[1:-1]
                 self.assertEqual(len(cells), 4, row[name])
 
+    def test_no_link_without_https_url_and_full_commit_ids(self):
+        pin, tip = '1' * 40, '2' * 40
+        manifest = {'components': {
+            'plain': {'mode': 'report', 'url': 'http://forge.example/owner/plain', 'ref': 'main'},
+            'short': {'mode': 'subtree', 'url': 'https://forge.example/owner/short', 'ref': 'main'},
+            'ok': {'mode': 'report', 'url': 'https://forge.example/owner/ok', 'ref': 'main'}}}
+        rows = [dict(name='plain', mode='report', pin=pin, tip=tip, status='report'),
+                dict(name='short', mode='subtree', pin=pin, tip='v1.2-made-up', status='skipped'),
+                dict(name='ok', mode='report', pin=pin, tip=tip, status='report')]
+        posts = []
+
+        def api(method, url, token, data=None):
+            if method == 'GET':
+                return 200, []
+            posts.append(data['body'])
+            return 201, {}
+
+        with tempfile.TemporaryDirectory() as d:
+            stage = Path(d)
+            (stage / 'candidate.json').write_text(json.dumps({
+                'base': 'b' * 40, 'changed': False, 'blocked': ['made-up'], 'components': rows}))
+            args = mock.Mock(stage=str(stage), api='https://forge.example/api/v1', repo='owner/repo',
+                             repo_url='https://forge.example/owner/repo.git', run_url='https://forge.example/run/1')
+            with mock.patch.object(upstream, 'api', api), mock.patch.object(upstream, 'load', return_value=manifest), \
+                    mock.patch.dict('os.environ', {'TOKEN': 't'}), \
+                    mock.patch('builtins.print'), self.assertRaises(SystemExit):
+                upstream.cmd_report(args)
+        row = {l.split(' | ')[0][2:]: l for l in posts[0].splitlines() if l.startswith('| ') and ' | ' in l}
+        self.assertNotIn('://', row['plain'])
+        self.assertNotIn('://', row['short'])
+        self.assertIn('https://forge.example/owner/ok/compare/%s...%s' % (pin, tip), row['ok'])
+
 
 class AvbInfoFields(unittest.TestCase):
     """Missing avbtool fields fail with a FAIL line, not an AttributeError."""
@@ -1337,17 +1369,20 @@ class CandidateReportCarried(unittest.TestCase):
         self.git(*self.ID, 'commit', '-q', '-m', 'made-up', cwd=repo)
         return self.git('rev-parse', 'HEAD', cwd=repo)
 
-    def candidate(self, d, tips, broken=()):
+    def candidate(self, d, tips, broken=(), carried=('common/kept.patch',), moves=None):
         """Donor 'same' moves outside its carried file, 'kept' moves it; a
-        donor in broken has a cache that cannot be fetched."""
+        donor in broken has a cache that cannot be fetched; moves renames
+        files (old: new) in the tip commit."""
         manifest, rows, caches = {'components': {}}, [], {}
         for name, files in tips.items():
             up = d / name
             self.git('init', '-q', '-b', 'main', str(up))
-            pin = self.commit(up, {'common/kept.patch': '1\n', 'common/other.patch': '1\n'})
+            pin = self.commit(up, {'common/kept.patch': 'carried patch line\n' * 8, 'common/other.patch': '1\n'})
+            for old, new in (moves or {}).items():
+                self.git('mv', old, new, cwd=up)
             tip = self.commit(up, files)
             manifest['components'][name] = {'mode': 'report', 'url': up.as_uri(), 'ref': 'main', 'pin': pin,
-                                            'carried': ['common/kept.patch'], 'note': 'by hand'}
+                                            'carried': list(carried), 'note': 'by hand'}
             rows.append({'name': name, 'pin': pin, 'tip': tip, 'new': True})
             caches[name] = d / (name + '.git')
             self.git('clone', '-q', '--bare', str(up), str(caches[name]))
@@ -1428,6 +1463,24 @@ class CandidateReportCarried(unittest.TestCase):
         self.assertTrue(cand['blocked'][1].startswith('gone: needs a manual port and pin update; '))
         self.assertFalse(cand['changed'])
         self.assertIn('carried check failed', body)
+
+    def test_carried_file_missing_at_the_pin_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, cand, _ = self.candidate(Path(d), {'same': {'common/other.patch': '2\n'}},
+                                        carried=('common/kept.patch', 'common/absent.patch'))
+        detail = cand['components'][0]['detail']
+        self.assertIn('carried check failed: not at pin', detail)
+        self.assertIn('common/absent.patch', detail)
+        self.assertNotIn('unchanged', detail)
+        self.assertTrue(cand['blocked'][0].startswith('same: needs a manual port and pin update; '))
+
+    def test_renamed_carried_file_counts_as_changed(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, cand, _ = self.candidate(Path(d), {'same': {'common/other.patch': '2\n'}},
+                                        moves={'common/kept.patch': 'common/moved.patch'})
+        detail = cand['components'][0]['detail']
+        self.assertIn('carried files changed: common/kept.patch', detail)
+        self.assertTrue(cand['blocked'][0].startswith('same: needs a manual port and pin update; '))
 
 
 class LatestReleaseLookup(unittest.TestCase):
