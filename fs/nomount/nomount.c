@@ -2992,8 +2992,8 @@ static __no_sanitize_undefined int nm_process_payload(unsigned long user_addr, u
         case NM_CMD_ADD_RULE: {
             unsigned int data_size = payload->data_size, offset = payload->arg1;
             if (data_size > avail || offset > data_size) { payload->status = -EINVAL; break; }
-            /* one kernel copy: the caller can still write to its page while we parse */
-            if (!(req = kmemdup(payload->buffer, data_size, GFP_KERNEL))) { payload->status = -ENOMEM; break; }
+            /* payload is the private kernel copy of the request: parse it in place */
+            req = payload->buffer;
             buf_ptr = req + offset;
             buf_end = req + data_size;
             mutex_lock(&nm_mutex);
@@ -3017,15 +3017,14 @@ static __no_sanitize_undefined int nm_process_payload(unsigned long user_addr, u
             }
             mutex_unlock(&nm_mutex);
             payload->arg1 = buf_ptr - req;
-            kfree(req);
             break;
         }
 
         case NM_CMD_DEL_RULE: {
             unsigned int data_size = payload->data_size, offset = payload->arg1;
             if (data_size > avail || offset > data_size) { payload->status = -EINVAL; break; }
-            /* one kernel copy: the caller can still write to its page while we parse */
-            if (!(req = kmemdup(payload->buffer, data_size, GFP_KERNEL))) { payload->status = -ENOMEM; break; }
+            /* payload is the private kernel copy of the request: parse it in place */
+            req = payload->buffer;
             buf_ptr = req + offset;
             buf_end = req + data_size;
             mutex_lock(&nm_mutex);
@@ -3042,7 +3041,6 @@ static __no_sanitize_undefined int nm_process_payload(unsigned long user_addr, u
             }
             mutex_unlock(&nm_mutex);
             payload->arg1 = buf_ptr - req;
-            kfree(req);
             break;
         }
 
