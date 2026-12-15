@@ -311,7 +311,6 @@ def oem_crc_gate(out, pins):
 
 
 def load_packager():
-    import importlib.util
     spec = importlib.util.spec_from_file_location(
         'pack', REPO / 'rmx3997/development/package-oem-candidate.py')
     m = importlib.util.module_from_spec(spec)
