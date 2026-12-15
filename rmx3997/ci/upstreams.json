@@ -12,13 +12,13 @@
       "mode": "security-backports",
       "url": "https://android.googlesource.com/kernel/common",
       "ref": "android13-5.15",
-      "pin": "aead46e2f13a5f7aabc82a6c09ce16226610f4f2"
+      "pin": "833370588515ba946262b4ac61efdb44d71452cb"
     },
     "bakasu": {
       "mode": "subtree",
       "url": "https://git.digtvbg.com/ivangotoy/BakaSU",
       "ref": "main",
-      "pin": "756ffdd5cf1cd9cafa99e1252f31c2a7796a01f5",
+      "pin": "f0b56663e4e165f6a156f9b06aeeabc87d8c995d",
       "paths": {
         "kernel/": "drivers/kernelsu/"
       },
