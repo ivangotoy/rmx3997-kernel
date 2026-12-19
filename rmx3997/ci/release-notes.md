@@ -4,7 +4,10 @@ The release has three files: the AnyKernel3 ZIP, its SHA-256 checksum and its SS
 
 ## Changes in this release
 
-- Acceptance gate: the build fails when the kernel Image lacks the BakaSU dynamic manager code or the fork manager signature.
+- `bakasu` (`main`): `b455d016`..`c14e0e17`, 1 upstream commit.
+- Other changes on main since the previous release:
+  - upstream: bakasu df0e5a2fc822..b455d016dedd
+  - bakasu: vendor uapi/ at the pin and map it in upstreams.json
 
 ## Kernel features
 

@@ -407,6 +407,7 @@ packager are re-recorded for those comment lines.
 | `rmx3997-v25` | 5.15.227 | Upstream update: 1 `android13-5.15` security fix (xfrm bundle creation holds the network device under RCU), BakaSU `f0b56663` (`v4.2.0-rc3-ci29`), NoMount `7d4524bf` from the owner fork (metamodule 1098): multipage requests up to 1 MiB, alias collisions accepted on module load, faster walk and revalidation; BBRv3 donor and DroidSpaces pins reviewed |
 | `rmx3997-v26` | 5.15.227 | BakaSU symbol hiding: the kernel symbol table no longer carries the BakaSU names the hiding list lacked (the `__initstub__` form of the kernelsu init stub, the `setup_ksu_cred_*` helpers, the supercall handlers, the `selinux_hide` statics); NoMount `9da2115e` from the owner fork (metamodule 1098, kernel source unchanged) |
 | `rmx3997-v27` | 5.15.227 | Compiler: kernel.org LLVM 18.1.8 (was ZyC Clang 18.0.0git). Upstream update: 2 `android13-5.15` security fixes (FUSE-BPF backing file lookup gated on the connection, kbuild ordering), BakaSU `df0e5a2f` (`v4.2.0-rc3-ci32`; UID policy notifications, fastbootd rescue, KernelSU toolkit support removed upstream) with its new names hidden from the symbol table, SUSFS v2.4.0 at `50603784` (reviewed, nothing to take), NoMount `f5c59c3f` from the owner fork (metamodule 1116, kernel source unchanged); BBRv3 donor and DroidSpaces pins reviewed |
+| `rmx3997-v30` | 5.15.227 | Upstream update: BakaSU `c14e0e17` |
 
 Earlier development deliveries (baseline, networking, parity, D1, D2, E) are
 recorded in `rmx3997/delivery-provenance.json`.
