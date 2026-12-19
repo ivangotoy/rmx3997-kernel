@@ -518,6 +518,18 @@ def remote_refs(url, token, *patterns):
     die('ls-remote %s failed %d times' % (url, TRIES))
 
 
+# Numbers of rmx3997-vN tags deleted after a broken build: never used again.
+RETIRED_TAG_NUMBERS = frozenset({28, 29})
+
+
+def tag_number_after(n):
+    """The release number that follows n, skipping retired numbers."""
+    n += 1
+    while n in RETIRED_TAG_NUMBERS:
+        n += 1
+    return n
+
+
 def next_tag(url, token):
     """(next rmx3997-vN tag, commit of the previous one or None)."""
     nums = set()
@@ -529,10 +541,11 @@ def next_tag(url, token):
         if not m:
             die('unexpected tag on the server: ' + name)
         nums.add(int(m.group(1)))
-    if not nums or nums != set(range(1, max(nums) + 1)):
-        die('rmx3997-v tags on the server are not v1..vN without gaps: %s' % sorted(nums))
+    if not nums or nums != set(range(1, max(nums) + 1)) - RETIRED_TAG_NUMBERS:
+        die('rmx3997-v tags on the server are not v1..vN without gaps (retired numbers %s left out): %s'
+            % (sorted(RETIRED_TAG_NUMBERS), sorted(nums)))
     prev = 'refs/tags/rmx3997-v%d' % max(nums)
-    return 'rmx3997-v%d' % (max(nums) + 1), refs.get(prev + '^{}') or refs.get(prev)
+    return 'rmx3997-v%d' % tag_number_after(max(nums)), refs.get(prev + '^{}') or refs.get(prev)
 
 
 def shipped(path):
@@ -722,7 +735,7 @@ def cmd_plan_release(a):
                        '\n'.join('  - ' + x for x in others))
     summary = 'Upstream update: ' + ', '.join(phrases)
     rows = list(re.finditer(r'^\| `rmx3997-v(\d+)` \|.*\n', readme, re.M))
-    if not rows or 'rmx3997-v%d' % (int(rows[-1].group(1)) + 1) != tag:
+    if not rows or 'rmx3997-v%d' % tag_number_after(int(rows[-1].group(1))) != tag:
         die('README History does not end with the release before %s' % tag)
     end = rows[-1].end()
     readme = readme[:end] + '| `%s` | %s | %s |\n' % (tag, version, summary) + readme[end:]
@@ -820,7 +833,8 @@ def outcome(stage):
     if json.loads(ex.read_text()).get('exit_code') != 0:
         return 'FAIL: build'
     if not (b / 'acceptance.json').exists():
-        return ('FAIL: acceptance gates (Image contract, config lines, host paths, dynamic manager, required symbols, '
+        return ('FAIL: acceptance gates (Image contract, config lines, host paths, dynamic manager, fork manager '
+                'signature, required symbols, '
                 'OEM CRC or struct layout; see run log)')
     if not (b / 'dist.env').exists():
         return 'FAIL: packaging'

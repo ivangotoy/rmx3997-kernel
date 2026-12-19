@@ -4,8 +4,7 @@ The release has three files: the AnyKernel3 ZIP, its SHA-256 checksum and its SS
 
 ## Changes in this release
 
-- `bakasu` (`main`): `df0e5a2f`..`b455d016` from the owner's fork `ivangotoy/BakaSU` (`v4.2.0-rc3-ci33`), 1 commit: the dynamic manager is built and its signature check runs again with multi-manager support off. An upstream change had tied both to multi-manager support, so in `rmx3997-v28` a manager registered as the dynamic manager was not recognised.
-- Acceptance gate: the build fails when the kernel Image lacks the BakaSU dynamic manager code.
+- Acceptance gate: the build fails when the kernel Image lacks the BakaSU dynamic manager code or the fork manager signature.
 
 ## Kernel features
 

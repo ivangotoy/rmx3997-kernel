@@ -35,6 +35,10 @@ AK3_DIR = 'work/anykernel3'
 # recognises only the built-in manager signature, never a dynamic manager.
 DYNAMIC_MANAGER_MARKERS = (b'KernelSU: dynamic manager updated: size=',
                            b'KernelSU: dynamic_manager: copy_from_user failed')
+# SHA-256 of the ivangotoy/BakaSU manager certificate, a built-in manager
+# signature of BakaSU manager/apk_sign.c: the kernel crowns that manager at
+# boot without ksud or a dynamic manager.
+FORK_MANAGER_HASH = b'572983b8a1be2134c6768f6505109ebe45f0796d78004a700c6d321c41e0efc8'
 # Deadline of each git call of the AnyKernel3 fetch.
 AK3_FETCH_TIMEOUT = 600
 
@@ -345,6 +349,9 @@ def cmd_accept(a):
     if not all(m in image for m in DYNAMIC_MANAGER_MARKERS):
         die('BakaSU dynamic manager code is absent from the Image')
     result['dynamic_manager_in_Image'] = 'PASS'
+    if b'\0' + FORK_MANAGER_HASH + b'\0' not in image:
+        die('the fork manager signature is not a built-in manager signature in the Image')
+    result['fork_manager_in_Image'] = 'PASS'
     symbols = set()
     for line in (out / 'System.map').read_text().splitlines():
         parts = line.split()

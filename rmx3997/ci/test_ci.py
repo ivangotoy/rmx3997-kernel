@@ -2583,6 +2583,7 @@ class OtherChanges(unittest.TestCase):
             self.commit(ws, 'rmx3997/ci/release-notes.md', (CI / 'release-notes.md').read_text(), 'notes')
             prev = self.commit(ws, upstream.MANIFEST, json.dumps(manifest), 'README and release notes')
             env = {k: v for k, v in os.environ.items() if k not in ('FORGEJO_ENV', 'GITHUB_ENV')}
+            tags = {}
             for rnd in (1, 2):
                 sub = '90%d' % rnd
                 old = {n: manifest['components'][n]['pin'] for n in auto}
@@ -2601,7 +2602,8 @@ class OtherChanges(unittest.TestCase):
                         r['detail'] = '1 applied, 1 already present'
                 (stage / 'candidate.json').write_text(json.dumps({'base': base, 'changed': True,
                                                                   'components': rows}))
-                tag = 'rmx3997-v%d' % (last + rnd)
+                last = upstream.tag_number_after(last)
+                tag = tags[rnd] = 'rmx3997-v%d' % last
                 with mock.patch.object(upstream, 'next_tag', return_value=(tag, prev)), \
                         mock.patch.object(upstream, 'IDENT', self.ID), \
                         mock.patch.dict('os.environ', env, clear=True), mock.patch('builtins.print'), \
@@ -2622,7 +2624,7 @@ class OtherChanges(unittest.TestCase):
         self.assertIn('| Metamodule support | NoMount protocol 92 (metamodule versionCode 902) |', new_readme)
         self.assertIn('| Module mounting | NoMount, protocol 92 (metamodule versionCode 902) |', notes)
         for rnd in (1, 2):
-            self.assertIn('| `rmx3997-v%d` | 5.15.90%d | Upstream update: ' % (last + rnd, rnd), new_readme)
+            self.assertIn('| `%s` | 5.15.90%d | Upstream update: ' % (tags[rnd], rnd), new_readme)
         notes.format(kernel='k', version='v', commit='c', zip_sha256='s')
 
 
@@ -2721,7 +2723,8 @@ class ReportOutcome(unittest.TestCase):
     def test_acceptance(self):
         res = self.outcome({'config-refresh.ok': '', 'b/build-execution.json': '{"exit_code": 0}'})
         self.assertTrue(res.startswith('FAIL: acceptance gates ('), res)
-        for gate in ('Image contract', 'config lines', 'host paths', 'dynamic manager', 'required symbols', 'OEM CRC',
+        for gate in ('Image contract', 'config lines', 'host paths', 'dynamic manager', 'fork manager signature',
+                     'required symbols', 'OEM CRC',
                      'struct layout'):
             self.assertIn(gate, res)
 
@@ -2736,6 +2739,25 @@ class NextTagPrevious(unittest.TestCase):
     def test_lightweight_tag(self):
         with mock.patch.object(upstream, 'remote_refs', return_value={'refs/tags/rmx3997-v1': 'a' * 40}):
             self.assertEqual(upstream.next_tag('u', 't'), ('rmx3997-v2', 'a' * 40))
+
+    def test_retired_numbers_are_skipped(self):
+        refs = {'refs/tags/rmx3997-v%d' % n: '%02d' % n * 20 for n in range(1, 28)}
+        with mock.patch.object(upstream, 'remote_refs', return_value=refs):
+            self.assertEqual(upstream.next_tag('u', 't'), ('rmx3997-v30', '27' * 20))
+        refs['refs/tags/rmx3997-v30'] = '30' * 20
+        with mock.patch.object(upstream, 'remote_refs', return_value=refs):
+            self.assertEqual(upstream.next_tag('u', 't'), ('rmx3997-v31', '30' * 20))
+
+    def test_a_retired_number_on_the_server_fails(self):
+        refs = {'refs/tags/rmx3997-v%d' % n: 'a' * 40 for n in range(1, 29)}
+        with mock.patch.object(upstream, 'remote_refs', return_value=refs), \
+                mock.patch.object(upstream, 'die', side_effect=SystemExit) as die:
+            with self.assertRaises(SystemExit):
+                upstream.next_tag('u', 't')
+        self.assertIn('without gaps', die.call_args[0][0])
+
+    def test_number_after_skips_retired(self):
+        self.assertEqual([upstream.tag_number_after(n) for n in (1, 26, 27, 30)], [2, 27, 30, 31])
 
 
 def workflow_run(path, step):
@@ -3333,7 +3355,8 @@ class ReleaseGatesOffline(unittest.TestCase):
             self.assertEqual(cfg.read_text(), old + 'CONFIG_C=m\n')
 
     # --- acceptance invariants
-    def accept_stage(self, config='CONFIG_REQ=y\n', image=b'kernel\0' + b'\0'.join(rmx_ci.DYNAMIC_MANAGER_MARKERS),
+    def accept_stage(self, config='CONFIG_REQ=y\n',
+                     image=b'kernel\0' + b'\0'.join(rmx_ci.DYNAMIC_MANAGER_MARKERS + (rmx_ci.FORK_MANAGER_HASH, b'')),
                      symbols=('needed',)):
         out = self.d / 'stage/out'
         (out / 'arch/arm64/boot').mkdir(parents=True, exist_ok=True)
@@ -3357,8 +3380,8 @@ class ReleaseGatesOffline(unittest.TestCase):
         stage = self.accept_stage()
         self.accept(stage)
         rec = json.loads((stage / 'acceptance.json').read_text())
-        self.assertEqual((rec['config_invariants'], rec['host_paths_in_Image'], rec['dynamic_manager_in_Image']),
-                         ('PASS', 0, 'PASS'))
+        self.assertEqual((rec['config_invariants'], rec['host_paths_in_Image'], rec['dynamic_manager_in_Image'],
+                          rec['fork_manager_in_Image']), ('PASS', 0, 'PASS', 'PASS'))
 
     def test_accept_fails_on_missing_required_config(self):
         self.fails(self.accept, self.accept_stage(config='CONFIG_OTHER=y\n'))
@@ -3370,8 +3393,15 @@ class ReleaseGatesOffline(unittest.TestCase):
         self.fails(self.accept, self.accept_stage(image=b'x/home/builder/src/y'))
 
     def test_accept_fails_without_the_dynamic_manager(self):
-        # rmx3997-v28: BakaSU built feature/dynamic_manager.o only with multi-manager support
+        # BakaSU once built feature/dynamic_manager.o only with multi-manager support
         for image in (b'kernel', b'kernel\0' + rmx_ci.DYNAMIC_MANAGER_MARKERS[0]):
+            with self.subTest(image=image):
+                self.fails(self.accept, self.accept_stage(image=image))
+                self.assertFalse((self.d / 'stage/acceptance.json').exists())
+
+    def test_accept_fails_without_the_fork_manager_signature(self):
+        dm = b'kernel\0' + b'\0'.join(rmx_ci.DYNAMIC_MANAGER_MARKERS) + b'\0'
+        for image in (dm, dm + rmx_ci.FORK_MANAGER_HASH + b'0\0', dm + rmx_ci.FORK_MANAGER_HASH[:40]):
             with self.subTest(image=image):
                 self.fails(self.accept, self.accept_stage(image=image))
                 self.assertFalse((self.d / 'stage/acceptance.json').exists())
