@@ -77,7 +77,7 @@ endif
 # Full upstream history count verified before vendoring; never fetch during builds.
 KSU_LOCAL_VERSION := 4949
 KSU_VERSION := 35649
-KSU_TAG_NAME := v4.2.0-rc3-ci30
+KSU_TAG_NAME := v4.2.0-rc3-ci32
 KSU_COMMIT_SHA := df0e5a2f
 KSU_BRANCH_NAME := main
 
