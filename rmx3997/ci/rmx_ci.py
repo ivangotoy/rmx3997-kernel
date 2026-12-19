@@ -31,6 +31,10 @@ PAGE = 4096
 # Stock AnyKernel3 checkout inside the stage; the workflows' "Remove build
 # tree" step and prune-stages remove work/ with it.
 AK3_DIR = 'work/anykernel3'
+# Log strings of BakaSU feature/dynamic_manager.c. Without that object the kernel
+# recognises only the built-in manager signature, never a dynamic manager.
+DYNAMIC_MANAGER_MARKERS = (b'KernelSU: dynamic manager updated: size=',
+                           b'KernelSU: dynamic_manager: copy_from_user failed')
 # Deadline of each git call of the AnyKernel3 fetch.
 AK3_FETCH_TIMEOUT = 600
 
@@ -338,6 +342,9 @@ def cmd_accept(a):
     if leaks:
         die('Image contains host paths: %r' % leaks)
     result['host_paths_in_Image'] = 0
+    if not all(m in image for m in DYNAMIC_MANAGER_MARKERS):
+        die('BakaSU dynamic manager code is absent from the Image')
+    result['dynamic_manager_in_Image'] = 'PASS'
     symbols = set()
     for line in (out / 'System.map').read_text().splitlines():
         parts = line.split()

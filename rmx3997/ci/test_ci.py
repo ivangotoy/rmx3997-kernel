@@ -2721,7 +2721,7 @@ class ReportOutcome(unittest.TestCase):
     def test_acceptance(self):
         res = self.outcome({'config-refresh.ok': '', 'b/build-execution.json': '{"exit_code": 0}'})
         self.assertTrue(res.startswith('FAIL: acceptance gates ('), res)
-        for gate in ('Image contract', 'config lines', 'host paths', 'required symbols', 'OEM CRC',
+        for gate in ('Image contract', 'config lines', 'host paths', 'dynamic manager', 'required symbols', 'OEM CRC',
                      'struct layout'):
             self.assertIn(gate, res)
 
@@ -3333,7 +3333,8 @@ class ReleaseGatesOffline(unittest.TestCase):
             self.assertEqual(cfg.read_text(), old + 'CONFIG_C=m\n')
 
     # --- acceptance invariants
-    def accept_stage(self, config='CONFIG_REQ=y\n', image=b'kernel', symbols=('needed',)):
+    def accept_stage(self, config='CONFIG_REQ=y\n', image=b'kernel\0' + b'\0'.join(rmx_ci.DYNAMIC_MANAGER_MARKERS),
+                     symbols=('needed',)):
         out = self.d / 'stage/out'
         (out / 'arch/arm64/boot').mkdir(parents=True, exist_ok=True)
         (out / '.config').write_text(config)
@@ -3356,7 +3357,8 @@ class ReleaseGatesOffline(unittest.TestCase):
         stage = self.accept_stage()
         self.accept(stage)
         rec = json.loads((stage / 'acceptance.json').read_text())
-        self.assertEqual((rec['config_invariants'], rec['host_paths_in_Image']), ('PASS', 0))
+        self.assertEqual((rec['config_invariants'], rec['host_paths_in_Image'], rec['dynamic_manager_in_Image']),
+                         ('PASS', 0, 'PASS'))
 
     def test_accept_fails_on_missing_required_config(self):
         self.fails(self.accept, self.accept_stage(config='CONFIG_OTHER=y\n'))
@@ -3366,6 +3368,13 @@ class ReleaseGatesOffline(unittest.TestCase):
 
     def test_accept_fails_on_host_path_in_image(self):
         self.fails(self.accept, self.accept_stage(image=b'x/home/builder/src/y'))
+
+    def test_accept_fails_without_the_dynamic_manager(self):
+        # rmx3997-v28: BakaSU built feature/dynamic_manager.o only with multi-manager support
+        for image in (b'kernel', b'kernel\0' + rmx_ci.DYNAMIC_MANAGER_MARKERS[0]):
+            with self.subTest(image=image):
+                self.fails(self.accept, self.accept_stage(image=image))
+                self.assertFalse((self.d / 'stage/acceptance.json').exists())
 
     def test_accept_fails_on_missing_symbol(self):
         self.fails(self.accept, self.accept_stage(symbols=('other',)))

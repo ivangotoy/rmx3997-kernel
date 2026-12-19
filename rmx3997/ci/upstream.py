@@ -820,7 +820,7 @@ def outcome(stage):
     if json.loads(ex.read_text()).get('exit_code') != 0:
         return 'FAIL: build'
     if not (b / 'acceptance.json').exists():
-        return ('FAIL: acceptance gates (Image contract, config lines, host paths, required symbols, '
+        return ('FAIL: acceptance gates (Image contract, config lines, host paths, dynamic manager, required symbols, '
                 'OEM CRC or struct layout; see run log)')
     if not (b / 'dist.env').exists():
         return 'FAIL: packaging'
