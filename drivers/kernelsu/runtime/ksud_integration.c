@@ -184,7 +184,7 @@ static void stop_execve_hook(void);
 // clang-format on
 
 /*
- * count() counts the number of strings in array ARGV.
+ * ksu_count() counts the number of strings in array ARGV.
  */
 
 /*
@@ -192,13 +192,13 @@ static void stop_execve_hook(void);
  * Test passed in 4.4.x ~ 4.9.x when use GCC.
  */
 
-static int __maybe_unused count(struct user_arg_ptr argv, int max)
+static int __maybe_unused ksu_count(struct user_arg_ptr argv, int max)
 {
     int i = 0;
 
     if (argv.ptr.native != NULL) {
         for (;;) {
-            const char __user *p = get_user_arg_ptr(argv, i);
+            const char __user *p = ksu_get_user_arg_ptr(argv, i);
 
             if (!p)
                 break;
@@ -222,11 +222,11 @@ static bool check_argv(struct user_arg_ptr argv, int index, const char *expected
     const char __user *p;
     int argc;
 
-    argc = count(argv, MAX_ARG_STRINGS);
+    argc = ksu_count(argv, MAX_ARG_STRINGS);
     if (argc <= index)
         return false;
 
-    p = get_user_arg_ptr(argv, index);
+    p = ksu_get_user_arg_ptr(argv, index);
     if (!p || IS_ERR(p))
         goto fail;
 
@@ -270,7 +270,7 @@ void ksu_handle_execveat_ksud(char *filename, struct user_arg_ptr *argv, struct 
         }
     } else if (unlikely(!memcmp(filename, old_system_init, sizeof(old_system_init) - 1) && argv)) {
         // /init executed
-        int argc = count(*argv, MAX_ARG_STRINGS);
+        int argc = ksu_count(*argv, MAX_ARG_STRINGS);
         pr_info("/init argc: %d\n", argc);
         if (argc > 1 && !init_second_stage_executed) {
             /* This applies to versions between Android 6 ~ 7 */
@@ -288,11 +288,11 @@ void ksu_handle_execveat_ksud(char *filename, struct user_arg_ptr *argv, struct 
                 init_second_stage_executed = true;
             }
         } else if (argc == 1 && !init_second_stage_executed && envp) {
-            int envc = count(*envp, MAX_ARG_STRINGS);
+            int envc = ksu_count(*envp, MAX_ARG_STRINGS);
             if (envc > 0) {
                 int n;
                 for (n = 0; n < envc; n++) {
-                    const char __user *p = get_user_arg_ptr(*envp, n);
+                    const char __user *p = ksu_get_user_arg_ptr(*envp, n);
                     if (!p || IS_ERR(p)) {
                         continue;
                     }
@@ -777,8 +777,14 @@ int ksu_handle_sys_read(unsigned int fd, char __user **buf_ptr, size_t *count_pt
 }
 
 static unsigned int volumedown_pressed_count = 0;
+static unsigned int volumeup_pressed_count = 0;
 
 static bool is_volumedown_enough(unsigned int count)
+{
+    return count >= 3;
+}
+
+static bool is_volumeup_enough(unsigned int count)
 {
     return count >= 3;
 }
@@ -793,7 +799,6 @@ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *v
 
     if (*type == EV_KEY && *code == KEY_VOLUMEDOWN) {
         int val = *value;
-        pr_info("KEY_VOLUMEDOWN val: %d\n", val);
         if (val) {
             // key pressed, count it
             volumedown_pressed_count += 1;
@@ -801,6 +806,20 @@ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *v
             // keep for on_post_fs_data do that
             // check https://github.com/Baka-SU/BakaSU/issues/363
             // if (is_volumedown_enough(volumedown_pressed_count)) {
+            //     ksu_stop_input_hook_runtime();
+            // }
+        }
+    }
+
+    if (*type == EV_KEY && *code == KEY_VOLUMEUP) {
+        int val = *value;
+        if (val) {
+            // key pressed, count it
+            volumeup_pressed_count += 1;
+            // don't stop hook, or sleep in atomic context
+            // keep for on_post_fs_data do that
+            // check https://github.com/Baka-SU/BakaSU/issues/363
+            // if (is_volumeup_enough(volumeup_pressed_count)) {
             //     ksu_stop_input_hook_runtime();
             // }
         }
@@ -819,13 +838,17 @@ static void vol_detector_event(struct input_handle *handle, unsigned int type, u
     if (type != EV_KEY)
         return;
 
-    if (code != KEY_VOLUMEDOWN)
-        return;
+    if (code == KEY_VOLUMEDOWN) {
+        pr_info("KEY_VOLUMEDOWN press detected!\n");
 
-    pr_info("KEY_VOLUMEDOWN press detected!\n");
+        volumedown_pressed_count += 1;
+        pr_info("volumedown_pressed_count: %d\n", volumedown_pressed_count);
+    } else if (code == KEY_VOLUMEUP) {
+        pr_info("KEY_VOLUMEUP press detected!\n");
 
-    volumedown_pressed_count += 1;
-    pr_info("volumedown_pressed_count: %d\n", volumedown_pressed_count);
+        volumeup_pressed_count += 1;
+        pr_info("volumeup_pressed_count: %d\n", volumeup_pressed_count);
+    }
 
     // yeah this fucks up, seems unreg in the same context is an issue
     // but then again, tehres no need to unreg here, just let on_post_fs_data do it
@@ -870,6 +893,11 @@ static const struct input_device_id vol_detector_ids[] = {
         .flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_KEYBIT,
         .evbit = { BIT_MASK(EV_KEY) },
         .keybit = { [BIT_WORD(KEY_VOLUMEDOWN)] = BIT_MASK(KEY_VOLUMEDOWN) },
+    },
+    {
+        .flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_KEYBIT,
+        .evbit = { BIT_MASK(EV_KEY) },
+        .keybit = { [BIT_WORD(KEY_VOLUMEUP)] = BIT_MASK(KEY_VOLUMEUP) },
     },
     {}
 };
@@ -920,6 +948,11 @@ void ksu_stop_ksud_execve_hook(void)
     ksud_execve_key = false;
 }
 #endif
+
+bool ksu_is_fastbootd_requested(void)
+{
+    return !ksu_boot_completed && is_volumeup_enough(volumeup_pressed_count);
+}
 
 bool ksu_is_safe_mode()
 {
@@ -1155,4 +1188,5 @@ void __exit ksu_ksud_exit(void)
     vol_detector_exit();
 #endif
     volumedown_pressed_count = 0;
+    volumeup_pressed_count = 0;
 }

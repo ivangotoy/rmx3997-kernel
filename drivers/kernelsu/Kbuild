@@ -2,6 +2,7 @@ kernelsu-objs := core/init.o
 kernelsu-objs += policy/allowlist.o
 kernelsu-objs += policy/app_profile.o
 kernelsu-objs += policy/feature.o
+kernelsu-objs += policy/uid_policy.o
 kernelsu-objs += feature/sucompat.o
 kernelsu-objs += feature/kernel_umount.o
 kernelsu-objs += feature/sulog.o
@@ -12,7 +13,9 @@ kernelsu-objs += feature/module_blacklist.o
 kernelsu-objs += hook/setuid_hook.o
 
 ifndef CONFIG_KSU_DISABLE_MANAGER
+ifeq ($(CONFIG_KSU_MULTI_MANAGER_SUPPORT),y)
 kernelsu-objs += feature/dynamic_manager.o
+endif
 kernelsu-objs += manager/apk_sign.o
 kernelsu-objs += manager/throne_tracker.o
 kernelsu-objs += manager/manager.o
@@ -43,10 +46,8 @@ ifdef CONFIG_ARM64
 kernelsu-objs += compat/apatch_conflict.o
 endif
 
-ccflags-y += -Wno-implicit-function-declaration -Wno-strict-prototypes -Wno-missing-prototypes
-ccflags-y += $(call cc-disable-warning, int-conversion)
+ccflags-y += -Wno-strict-prototypes -Wno-missing-prototypes
 ccflags-y += -Wno-declaration-after-statement -Wno-unused-function -Wno-unused-variable -Wno-missing-braces
-ccflags-y += -Wno-int-to-pointer-cast -Wno-declaration-after-statement
 
 ccflags-y += -I$(srctree)/security/selinux -I$(srctree)/security/selinux/include
 ccflags-y += -I$(srctree)/$(src) -I$(srctree)/$(src)/include
@@ -64,7 +65,7 @@ KSU_SRC := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
 # This kernel tracks the reviewed driver blobs in its own history.
 BAKASU_UPSTREAM := $(shell cat $(KSU_SRC)/UPSTREAM_COMMIT 2>/dev/null)
-ifneq ($(BAKASU_UPSTREAM),f0b56663e4e165f6a156f9b06aeeabc87d8c995d)
+ifneq ($(BAKASU_UPSTREAM),1f6ce6e53ab7edc91a08d6d9fd6f7bb13b38d095)
 $(error Missing or incorrect vendored BakaSU source identity)
 endif
 
@@ -72,12 +73,12 @@ ifdef KBUILD_EXTMOD
 include $(KSU_SRC)/tools/ddk_compatible.mk
 endif
 
-# Vendored upstream identity: ivangotoy/BakaSU f0b56663e4e165f6a156f9b06aeeabc87d8c995d.
+# Vendored upstream identity: ivangotoy/BakaSU 1f6ce6e53ab7edc91a08d6d9fd6f7bb13b38d095.
 # Full upstream history count verified before vendoring; never fetch during builds.
-KSU_LOCAL_VERSION := 4906
-KSU_VERSION := 35606
-KSU_TAG_NAME := v4.2.0-rc3-ci29
-KSU_COMMIT_SHA := f0b56663
+KSU_LOCAL_VERSION := 4948
+KSU_VERSION := 35648
+KSU_TAG_NAME := v4.2.0-rc3-ci30
+KSU_COMMIT_SHA := 1f6ce6e5
 KSU_BRANCH_NAME := main
 
 # call subst to process placeholders

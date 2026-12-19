@@ -21,7 +21,7 @@ struct watch_dir {
     struct fsnotify_mark *mark;
 };
 
-static struct fsnotify_group *g;
+static struct fsnotify_group *ksu_g;
 
 static void ksu_track_throne_tw_func(struct callback_head *cb)
 {
@@ -68,8 +68,14 @@ static int ksu_handle_inode_event(struct fsnotify_mark *mark, u32 mask, struct i
     return 0;
 }
 
+static void ksu_free_mark(struct fsnotify_mark *mark)
+{
+    kfree(mark);
+}
+
 static const struct fsnotify_ops ksu_ops = {
     .handle_inode_event = ksu_handle_inode_event,
+    .free_mark = ksu_free_mark,
 };
 
 static int add_mark_on_inode(struct inode *inode, u32 mask, struct fsnotify_mark **out)
@@ -80,7 +86,7 @@ static int add_mark_on_inode(struct inode *inode, u32 mask, struct fsnotify_mark
     if (!m)
         return -ENOMEM;
 
-    fsnotify_init_mark(m, g);
+    fsnotify_init_mark(m, ksu_g);
     m->mask = mask;
 
     if (fsnotify_add_inode_mark(m, inode, 0)) {
@@ -116,7 +122,7 @@ static int watch_one_dir(struct watch_dir *wd)
 static void unwatch_one_dir(struct watch_dir *wd)
 {
     if (wd->mark) {
-        fsnotify_destroy_mark(wd->mark, g);
+        fsnotify_destroy_mark(wd->mark, ksu_g);
         fsnotify_put_mark(wd->mark);
         wd->mark = NULL;
     }
@@ -130,28 +136,29 @@ static void unwatch_one_dir(struct watch_dir *wd)
     }
 }
 
-static struct watch_dir g_watch = { .path = "/data/system", .mask = MASK_SYSTEM };
+static struct watch_dir ksu_g_watch = { .path = "/data/system", .mask = MASK_SYSTEM };
 
 int ksu_observer_init(void)
 {
     int ret = 0;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
-    g = fsnotify_alloc_group(&ksu_ops, 0);
+    ksu_g = fsnotify_alloc_group(&ksu_ops, 0);
 #else
-    g = fsnotify_alloc_group(&ksu_ops);
+    ksu_g = fsnotify_alloc_group(&ksu_ops);
 #endif
-    if (IS_ERR(g))
-        return PTR_ERR(g);
+    if (IS_ERR(ksu_g))
+        return PTR_ERR(ksu_g);
 
-    ret = watch_one_dir(&g_watch);
+    ret = watch_one_dir(&ksu_g_watch);
     pr_info("%s done.\n", __func__);
     return 0;
 }
 
 void __exit ksu_observer_exit(void)
 {
-    unwatch_one_dir(&g_watch);
-    fsnotify_put_group(g);
+    unwatch_one_dir(&ksu_g_watch);
+    // Wait for mark callbacks before module code is freed.
+    fsnotify_destroy_group(ksu_g);
     pr_info("%s: done.\n", __func__);
 }
