@@ -63,7 +63,7 @@ KSU_SRC := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
 # This kernel tracks the reviewed driver blobs in its own history.
 BAKASU_UPSTREAM := $(shell cat $(KSU_SRC)/UPSTREAM_COMMIT 2>/dev/null)
-ifneq ($(BAKASU_UPSTREAM),b455d016dedd39a3c45dc2fa8f3f4d391118ffba)
+ifneq ($(BAKASU_UPSTREAM),c14e0e179c2734ffc5867363303944bc5e272dc3)
 $(error Missing or incorrect vendored BakaSU source identity)
 endif
 
@@ -71,12 +71,12 @@ ifdef KBUILD_EXTMOD
 include $(KSU_SRC)/tools/ddk_compatible.mk
 endif
 
-# Vendored upstream identity: ivangotoy/BakaSU b455d016dedd39a3c45dc2fa8f3f4d391118ffba.
+# Vendored upstream identity: ivangotoy/BakaSU c14e0e179c2734ffc5867363303944bc5e272dc3.
 # Full upstream history count verified before vendoring; never fetch during builds.
-KSU_LOCAL_VERSION := 4950
-KSU_VERSION := 35650
+KSU_LOCAL_VERSION := 4951
+KSU_VERSION := 35651
 KSU_TAG_NAME := v4.2.0-rc3-ci33
-KSU_COMMIT_SHA := b455d016
+KSU_COMMIT_SHA := c14e0e17
 KSU_BRANCH_NAME := main
 
 # call subst to process placeholders
