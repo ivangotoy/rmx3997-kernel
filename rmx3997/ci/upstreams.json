@@ -20,7 +20,8 @@
       "ref": "main",
       "pin": "df0e5a2fc8229ffb17c70dab1ec759e4bd55d878",
       "paths": {
-        "kernel/": "drivers/kernelsu/"
+        "kernel/": "drivers/kernelsu/",
+        "uapi/": "drivers/kernelsu/include/uapi/"
       },
       "local_modified": [
         "drivers/kernelsu/Kbuild",
