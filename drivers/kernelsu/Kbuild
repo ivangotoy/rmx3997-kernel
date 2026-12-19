@@ -13,9 +13,7 @@ kernelsu-objs += feature/module_blacklist.o
 kernelsu-objs += hook/setuid_hook.o
 
 ifndef CONFIG_KSU_DISABLE_MANAGER
-ifeq ($(CONFIG_KSU_MULTI_MANAGER_SUPPORT),y)
 kernelsu-objs += feature/dynamic_manager.o
-endif
 kernelsu-objs += manager/apk_sign.o
 kernelsu-objs += manager/throne_tracker.o
 kernelsu-objs += manager/manager.o
@@ -65,7 +63,7 @@ KSU_SRC := $(realpath $(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 
 # This kernel tracks the reviewed driver blobs in its own history.
 BAKASU_UPSTREAM := $(shell cat $(KSU_SRC)/UPSTREAM_COMMIT 2>/dev/null)
-ifneq ($(BAKASU_UPSTREAM),df0e5a2fc8229ffb17c70dab1ec759e4bd55d878)
+ifneq ($(BAKASU_UPSTREAM),b455d016dedd39a3c45dc2fa8f3f4d391118ffba)
 $(error Missing or incorrect vendored BakaSU source identity)
 endif
 
@@ -73,12 +71,12 @@ ifdef KBUILD_EXTMOD
 include $(KSU_SRC)/tools/ddk_compatible.mk
 endif
 
-# Vendored upstream identity: ivangotoy/BakaSU df0e5a2fc8229ffb17c70dab1ec759e4bd55d878.
+# Vendored upstream identity: ivangotoy/BakaSU b455d016dedd39a3c45dc2fa8f3f4d391118ffba.
 # Full upstream history count verified before vendoring; never fetch during builds.
-KSU_LOCAL_VERSION := 4949
-KSU_VERSION := 35649
-KSU_TAG_NAME := v4.2.0-rc3-ci32
-KSU_COMMIT_SHA := df0e5a2f
+KSU_LOCAL_VERSION := 4950
+KSU_VERSION := 35650
+KSU_TAG_NAME := v4.2.0-rc3-ci33
+KSU_COMMIT_SHA := b455d016
 KSU_BRANCH_NAME := main
 
 # call subst to process placeholders
