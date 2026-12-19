@@ -11,7 +11,7 @@
   "HOSTCC=/home/build/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts/clang/host/linux-x86/clang-r450784e/bin/clang",
   "HOSTCXX=/home/build/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts/clang/host/linux-x86/clang-r450784e/bin/clang++",
   "PAHOLE=/home/build/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts/kernel-build-tools/linux-x86/bin/pahole",
-  "LD=/home/build/.cache/zyc-clang-18.0.0git-20240124/extracted/bin/ld.lld --threads=1",
+  "LD=/home/build/.cache/llvm-18.1.8-x86_64/extracted/bin/ld.lld --threads=1",
   "-j16",
   "Image",
   "modules"
