@@ -12,7 +12,7 @@ The release has three files: the AnyKernel3 ZIP, its SHA-256 checksum and its SS
 | Area | What is included |
 | --- | --- |
 | Base | Linux {version}, Android13-5.15 GKI, KMI 8: AOSP `android13-5.15-lts` plus the `android13-5.15` security fixes that have not reached the LTS branch yet |
-| Compiler | ZyC Clang 18, Full LTO |
+| Compiler | kernel.org LLVM 18.1.8, Full LTO |
 | Root | BakaSU (KernelSU fork, from the `ivangotoy/BakaSU` fork), SUSFS |
 | Module mounting | NoMount, protocol 23 (metamodule versionCode 1116) |
 | Security | Clang CFI for the kernel and OEM modules, strong stack protector, Baseband Guard |

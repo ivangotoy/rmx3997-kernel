@@ -1,8 +1,9 @@
 #!/bin/bash
 # Build the RMX3997 kernel from a clean checkout into "$1/out".
 #
-# Same toolchain, make variables and environment as the phone-verified
-# deliveries. The host-local toolchain paths are fixed below; they must be
+# Same make variables and environment as the phone-verified deliveries; the
+# compiler is kernel.org LLVM 18.1.8. The host-local toolchain paths are
+# fixed below; they must be
 # the paths pinned in host-inputs.json, which rmx_ci.py preflight verifies.
 # The build runs in a systemd user scope (MemoryHigh=12G, MemoryMax=16G)
 # under rmx3997/development/resource-guard.py, which aborts the whole build
@@ -24,14 +25,14 @@ if grep -Fq 'strncmp(ca_ops->name, "bbr3", 4)' net/ipv4/tcp_input.c; then
 fi
 # --- end bbr3 source checks
 
-ZYC=$HOME/.cache/zyc-clang-18.0.0git-20240124/extracted
+CLANG_DIR=$HOME/.cache/llvm-18.1.8-x86_64/extracted
 PRE=$HOME/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts
 HOSTCLANG=$PRE/clang/host/linux-x86/clang-r450784e
 BT=$PRE/kernel-build-tools/linux-x86
 SYSROOT=$PRE/ndk-r23/toolchains/llvm/prebuilt/linux-x86_64/sysroot
 OUT=$STAGE/out
 
-for d in "$ZYC/bin" "$HOSTCLANG/bin" "$BT/bin" "$SYSROOT"; do
+for d in "$CLANG_DIR/bin" "$HOSTCLANG/bin" "$BT/bin" "$SYSROOT"; do
   test -d "$d" || { echo "FAIL: missing toolchain directory ${d/#$HOME/\~}"; exit 1; }
 done
 
@@ -58,22 +59,22 @@ export HOSTCFLAGS="-I$BT/include"
 export HOSTLDFLAGS="-L$BT/lib64 -Wl,-rpath,$BT/lib64 -fuse-ld=lld --rtlib=compiler-rt"
 export USERCFLAGS="--target=aarch64-linux-android31 --sysroot=$SYSROOT -Wno-unused-function"
 export USERLDFLAGS="-fuse-ld=lld --rtlib=compiler-rt --target=aarch64-linux-android31 -resource-dir=$HOSTCLANG/lib64/clang/14.0.7 --unwindlib=none"
-export PATH="$ZYC/bin:$HOSTCLANG/bin:$BT/bin:/usr/bin:/bin"
+export PATH="$CLANG_DIR/bin:$HOSTCLANG/bin:$BT/bin:/usr/bin:/bin"
 export TMPDIR=$STAGE/tmp PYTHONPYCACHEPREFIX=$STAGE/pycache
 
 MAKEVARS=(-C "$SRC" O="$OUT" ARCH=arm64 LLVM=1 LLVM_IAS=1
   CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
   HOSTCC="$HOSTCLANG/bin/clang" HOSTCXX="$HOSTCLANG/bin/clang++"
-  PAHOLE="$BT/bin/pahole" LD="$ZYC/bin/ld.lld --threads=1")
+  PAHOLE="$BT/bin/pahole" LD="$CLANG_DIR/bin/ld.lld --threads=1")
 # make runs in rmx3997/ci/sandbox.sh: only the source tree and the toolchain
 # inputs (read-only) and the stage's out/, tmp/ and pycache/ (writable) are
 # reachable; no home directory, credentials, docker socket or network.
-SANDBOX=(bash rmx3997/ci/sandbox.sh --ro "$SRC" --ro "$ZYC" --ro "$HOSTCLANG" --ro "$BT" --ro "$SYSROOT"
+SANDBOX=(bash rmx3997/ci/sandbox.sh --ro "$SRC" --ro "$CLANG_DIR" --ro "$HOSTCLANG" --ro "$BT" --ro "$SYSROOT"
   --rw "$OUT" --rw "$STAGE/tmp" --rw "$STAGE/pycache" --)
 
 {
-  echo "clang: $("$ZYC/bin/clang" --version | head -1)"
-  echo "ld.lld: $("$ZYC/bin/ld.lld" --version | head -1)"
+  echo "clang: $("$CLANG_DIR/bin/clang" --version | head -1)"
+  echo "ld.lld: $("$CLANG_DIR/bin/ld.lld" --version | head -1)"
   echo "host clang: $("$HOSTCLANG/bin/clang" --version | head -1)"
   echo "pahole: $("$BT/bin/pahole" --version)"
   echo "jobs: $JOBS"

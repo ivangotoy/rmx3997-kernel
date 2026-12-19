@@ -142,7 +142,7 @@ class ReportTextIsInert(unittest.TestCase):
                 'components': [{'name': 'susfs', 'mode': 'subtree', 'pin': 'a' * 40, 'tip': 'c' * 40,
                                 'status': 'conflict', 'detail': 'conflicts: fs/x.c | ' + self.HOSTILE,
                                 'commits': ['- 1234567 ' + self.HOSTILE]},
-                               {'name': 'zyc-clang', 'mode': 'release', 'pin': 'v1-release',
+                               {'name': 'llvm', 'mode': 'kernel-org-llvm', 'pin': '18.1.8',
                                 'tip': '`|@victim`|x', 'status': 'report', 'detail': 'manual'}]}))
             args = mock.Mock(stage=str(stage), api='https://forge.example/api/v1',
                              repo='owner/repo', repo_url='https://forge.example/owner/repo.git',
@@ -183,7 +183,7 @@ class ReportTextIsInert(unittest.TestCase):
 
     def test_table_rows_keep_four_cells(self):
         body = self.posted_body()
-        for name in ('susfs', 'zyc-clang'):
+        for name in ('susfs', 'llvm'):
             row = [l for l in body.splitlines() if l.startswith('| %s |' % name)]
             self.assertEqual(len(row), 1)
             cells = re.split(r'(?<!\\)\|', self.outside_code(row[0].replace('\\|', '')))[1:-1]
@@ -197,13 +197,15 @@ class ReportTextIsInert(unittest.TestCase):
             'aosp': {'mode': 'lts-merge', 'url': 'https://android.googlesource.com/kernel/common', 'ref': 'x'},
             'forge': {'mode': 'subtree', 'url': 'https://forge.example/owner/fork', 'ref': 'main'},
             'done': {'mode': 'subtree', 'url': 'https://forge.example/owner/done', 'ref': 'main'},
-            'tool': {'mode': 'release', 'github': 'made-up/tool'}}}
+            'tool': {'mode': 'kernel-org-llvm', 'url': 'https://cdn.example.invalid/llvm/sha256sums.asc',
+                     'series': '18'}}}
         rows = [dict(name='gh', status='report', detail='by hand'), dict(name='gl', status='report'),
                 dict(name='aosp', status='conflict', detail='conflicts: Makefile'),
                 dict(name='forge', status='skipped', detail='branch moved during the run'),
                 dict(name='done', status='applied', commits=['- 1234567 made-up'])]
         rows = [dict(r, mode=manifest['components'][r['name']]['mode'], pin=pin, tip=tip) for r in rows]
-        rows.append({'name': 'tool', 'mode': 'release', 'pin': 'v1', 'tip': '`|@victim`|x', 'status': 'report'})
+        rows.append({'name': 'tool', 'mode': 'kernel-org-llvm', 'pin': '18.1.8', 'tip': '`|@victim`|x',
+                     'status': 'report'})
         posts = []
 
         def api(method, url, token, data=None):
@@ -609,6 +611,16 @@ class Reply:
 
 def http_error(url, code):
     return urllib.error.HTTPError(url, code, 'x', {}, io.BytesIO(b''))
+
+
+# A made-up kernel.org LLVM checksum list (the real one is a clearsigned sha256sums.asc).
+LLVM_LIST = 'https://cdn.example.invalid/pub/tools/llvm/files/sha256sums.asc'
+LLVM_SUMS = ('-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA256\n\n' + ''.join(
+    '%s  llvm-%s\n' % (c * 64, n) for c, n in (
+        ('1', '17.0.6-x86_64.tar.xz'), ('2', '18.1.8-x86_64.tar.xz'), ('3', '18.1.9-x86_64.tar.xz'),
+        ('4', '18.1.10-x86_64.tar.xz'), ('5', '18.1.11-x86_64.tar.gz'), ('6', '18.1.12-aarch64.tar.xz'),
+        ('7', '19.1.0-x86_64.tar.xz'), ('8', '180.0.0-x86_64.tar.xz'))) +
+    '-----BEGIN PGP SIGNATURE-----\nmade-up\n-----END PGP SIGNATURE-----\n').encode()
 
 
 class OpenUrlRetry(unittest.TestCase):
@@ -1068,17 +1080,18 @@ class UpstreamApiRetry(unittest.TestCase):
 class CheckLookupFailure(unittest.TestCase):
     """A failed upstream lookup in "check" is a FAIL line naming the component."""
 
-    def test_rate_limited_release_lookup(self):
-        manifest = {'components': {'zyc-clang': {'mode': 'release', 'github': 'o/clang', 'pin': 'v1'}}}
+    def test_rate_limited_llvm_lookup(self):
+        manifest = {'components': {'llvm': {'mode': 'kernel-org-llvm', 'url': LLVM_LIST, 'series': '18',
+                                            'pin': '18.1.8'}}}
         err = urllib.error.HTTPError('u', 403, 'rate limit exceeded', {}, io.BytesIO(b''))
         self.addCleanup(err.close)
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(upstream, 'load', return_value=manifest), \
-                mock.patch.object(upstream, 'latest_release', side_effect=err), \
+                mock.patch.object(upstream, 'latest_llvm', side_effect=err), \
                 mock.patch('builtins.print') as p, self.assertRaises(SystemExit) as e:
             upstream.cmd_check(mock.Mock(stage=d))
         self.assertEqual(e.exception.code, 1)
-        self.assertIn('FAIL: zyc-clang lookup: HTTP Error 403: rate limit exceeded', p.call_args[0][0])
+        self.assertIn('FAIL: llvm lookup: HTTP Error 403: rate limit exceeded', p.call_args[0][0])
 
 
 class CheckUpdateCounts(unittest.TestCase):
@@ -1484,11 +1497,12 @@ class CandidateReportCarried(unittest.TestCase):
         self.assertTrue(cand['blocked'][0].startswith('same: needs a manual port and pin update; '))
 
 
-class LatestReleaseLookup(unittest.TestCase):
-    """The GitHub releases/latest lookup (zyc-clang, check and fresh) repeats a
-    transient failure; a rate limit fails at once with a FAIL line."""
+class LatestLlvmLookup(unittest.TestCase):
+    """The kernel.org LLVM lookup (llvm, check and fresh) reads the newest release
+    of the pinned major series from the checksum list; it repeats a transient
+    failure, and a rate limit or a list without that series fails at once."""
 
-    def call(self, answers, fn=lambda: upstream.latest_release('made-up/clang')):
+    def call(self, answers, fn=lambda: upstream.latest_llvm(LLVM_LIST, '18')):
         seen = []
 
         def urlopen(req, timeout):
@@ -1509,8 +1523,20 @@ class LatestReleaseLookup(unittest.TestCase):
     def test_transient_errors_are_repeated(self):
         res, n, _ = self.call([urllib.error.URLError(ConnectionResetError('reset')),
                                Reply(exc=TimeoutError('timed out')), Reply(exc=http.client.IncompleteRead(b'')),
-                               http_error('u', 503), Reply(200, b'{"tag_name": "v2"}')])
-        self.assertEqual((res, n), ('v2', 5))
+                               http_error('u', 503), Reply(200, LLVM_SUMS)])
+        self.assertEqual((res, n), ('18.1.10', 5))
+
+    def test_newest_of_the_series_only(self):
+        # numeric order (18.1.10 after 18.1.9), x86_64 .tar.xz only, other majors ignored
+        for series, want in (('18', '18.1.10'), ('17', '17.0.6'), ('19', '19.1.0')):
+            res, n, _ = self.call([Reply(200, LLVM_SUMS)], lambda: upstream.latest_llvm(LLVM_LIST, series))
+            self.assertEqual((res, n), (want, 1))
+
+    def test_list_without_the_series_fails(self):
+        res, n, _ = self.call([Reply(200, LLVM_SUMS)], lambda: upstream.latest_llvm(LLVM_LIST, '1'))
+        self.assertIsInstance(res, ValueError)
+        self.assertEqual(n, 1)
+        self.assertIn('names no llvm-1.x x86_64 release', str(res))
 
     def test_rate_limit_is_not_repeated(self):
         for code in (403, 429):
@@ -1519,7 +1545,8 @@ class LatestReleaseLookup(unittest.TestCase):
             self.assertEqual((res.code, n), (code, 1))
 
     def test_fresh_names_a_truncated_lookup(self):
-        manifest = {'components': {'zyc-clang': {'mode': 'release', 'github': 'made-up/clang', 'pin': 'v1'}}}
+        manifest = {'components': {'llvm': {'mode': 'kernel-org-llvm', 'url': LLVM_LIST, 'series': '18',
+                                            'pin': '18.1.8'}}}
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, 'upstreams.json')
             path.write_text(json.dumps(manifest))
@@ -1527,7 +1554,7 @@ class LatestReleaseLookup(unittest.TestCase):
                                      lambda: upstream.cmd_fresh(mock.Mock(manifest=str(path))))
         self.assertIsInstance(res, SystemExit)
         self.assertEqual((res.code, n), (1, upstream.TRIES))
-        self.assertIn('FAIL: zyc-clang lookup: GET https://api.github.com/repos/made-up/clang/releases/latest failed', text)
+        self.assertIn('FAIL: llvm lookup: GET %s failed' % LLVM_LIST, text)
         self.assertIn('LOOKUP-FAILED', text)
 
 
@@ -1535,7 +1562,7 @@ class FreshGate(unittest.TestCase):
     """upstream.py fresh (the build's freshness gate) on a made-up manifest."""
     MANIFEST = {'components': {
         'tree': {'mode': 'subtree', 'url': 'https://git.example.invalid/o/tree.git', 'ref': 'main', 'pin': 'a' * 40},
-        'clang': {'mode': 'release', 'github': 'made-up/clang', 'pin': 'v1'}}}
+        'clang': {'mode': 'kernel-org-llvm', 'url': LLVM_LIST, 'series': '18', 'pin': '18.1.8'}}}
 
     def run_fresh(self, heads, release):
         def remote_head(url, ref):
@@ -1544,7 +1571,7 @@ class FreshGate(unittest.TestCase):
                 raise r
             return r
 
-        def latest_release(repo):
+        def latest_llvm(url, series):
             if isinstance(release, BaseException):
                 raise release
             return release
@@ -1553,7 +1580,7 @@ class FreshGate(unittest.TestCase):
             path = Path(d, 'upstreams.json')
             path.write_text(json.dumps(self.MANIFEST))
             with mock.patch.object(upstream, 'remote_head', remote_head), \
-                    mock.patch.object(upstream, 'latest_release', latest_release), \
+                    mock.patch.object(upstream, 'latest_llvm', latest_llvm), \
                     mock.patch.object(upstream, 'load', side_effect=AssertionError('tree manifest read')), \
                     mock.patch('builtins.print') as p:
                 try:
@@ -1564,22 +1591,22 @@ class FreshGate(unittest.TestCase):
         return code, '\n'.join(str(c[0][0]) for c in p.call_args_list)
 
     def test_current(self):
-        code, text = self.run_fresh({'https://git.example.invalid/o/tree.git': 'a' * 40}, 'v1')
+        code, text = self.run_fresh({'https://git.example.invalid/o/tree.git': 'a' * 40}, '18.1.8')
         self.assertIsNone(code, text)
         self.assertIn('all 2 components are at their live upstream', text)
 
     def test_behind(self):
-        code, text = self.run_fresh({'https://git.example.invalid/o/tree.git': 'b' * 40}, 'v1')
+        code, text = self.run_fresh({'https://git.example.invalid/o/tree.git': 'b' * 40}, '18.1.8')
         self.assertEqual(code, 1)
         self.assertIn('tree            %s %s BEHIND' % ('a' * 40, 'b' * 40), text)
         self.assertIn('FAIL: stale tree: behind live upstream: tree; lookup failed: none', text)
 
     def test_lookup_failures(self):
-        # remote_head reports its own FAIL line and exits; latest_release raises.
+        # remote_head reports its own FAIL line and exits; latest_llvm raises.
         code, text = self.run_fresh({'https://git.example.invalid/o/tree.git': SystemExit(1)},
                                     urllib.error.URLError('made-up outage'))
         self.assertEqual(code, 1)
-        self.assertIn('clang           v1 - LOOKUP-FAILED', text)
+        self.assertIn('clang           18.1.8 - LOOKUP-FAILED', text)
         self.assertIn('FAIL: clang lookup: <urlopen error made-up outage>', text)
         self.assertIn('FAIL: stale tree: behind live upstream: none; lookup failed: tree, clang', text)
 
@@ -2186,7 +2213,8 @@ class PreviewTest(unittest.TestCase):
                 'rep': {'mode': 'report', 'url': rep.as_uri(), 'ref': 'main', 'pin': rpin, 'note': 'by hand'},
                 'same': {'mode': 'report', 'url': same.as_uri(), 'ref': 'main', 'pin': spin},
                 'lts': {'mode': 'lts-merge', 'url': 'file:///nonexistent', 'ref': 'x', 'pin': '0' * 40},
-                'tool': {'mode': 'release', 'github': 'example/none', 'pin': 'v1'}}})
+                'tool': {'mode': 'kernel-org-llvm', 'url': 'https://cdn.example.invalid/none', 'series': '18',
+                         'pin': '18.1.8'}}})
             after = sorted(p.relative_to(d) for p in d.rglob('*') if 'cache' not in p.parts)
         self.assertEqual(after, before)
         text = '\n'.join(lines)
@@ -2928,19 +2956,19 @@ class ErrorResponsesAreClosed(unittest.TestCase):
         self.assertEqual((st, body), (200, b'ok'))
         self.assertTrue(fp.closed)
 
-    def test_latest_release_raised_answer(self):
+    def test_latest_llvm_raised_answer(self):
         e, fp = self.err(404)
         with mock.patch('urllib.request.urlopen', side_effect=e), \
                 self.assertRaises(urllib.error.HTTPError) as r:
-            upstream.latest_release('o/r')
+            upstream.latest_llvm(LLVM_LIST, '18')
         self.assertEqual(r.exception.code, 404)
         self.assertTrue(fp.closed)
 
-    def test_latest_release_repeated_answer(self):
+    def test_latest_llvm_repeated_answer(self):
         e, fp = self.err(502)
-        with mock.patch('urllib.request.urlopen', side_effect=[e, Reply(200, b'{"tag_name": "v2"}')]), \
+        with mock.patch('urllib.request.urlopen', side_effect=[e, Reply(200, LLVM_SUMS)]), \
                 mock.patch.object(upstream.time, 'sleep'), mock.patch('builtins.print'):
-            self.assertEqual(upstream.latest_release('o/r'), 'v2')
+            self.assertEqual(upstream.latest_llvm(LLVM_LIST, '18'), '18.1.10')
         self.assertTrue(fp.closed)
 
     def test_api_returned_and_repeated_answers(self):

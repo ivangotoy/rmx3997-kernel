@@ -1,13 +1,13 @@
 {
   "description": "Host-local CI inputs on the self-hosted runner. Never committed; identified by SHA-256 and verified before every build. Paths are relative to the runner user's home. Toolchain trees are pinned by entry count and a digest over every file (sha256, executable bit) and symlink (target string, not followed) below them.",
   "files": {
-    "zyc_clang": {
-      "path": "~/.cache/zyc-clang-18.0.0git-20240124/extracted/bin/clang",
-      "sha256": "b5503efa7d5a738eb95af3a60bfd59b580eb1a5324d721f8e064c40d11783697"
+    "llvm_clang": {
+      "path": "~/.cache/llvm-18.1.8-x86_64/extracted/bin/clang",
+      "sha256": "84bcfe6b07b06ee1a2d4f0f5765824e53952fd38beba67250f886511d7d3f91d"
     },
-    "zyc_ld_lld": {
-      "path": "~/.cache/zyc-clang-18.0.0git-20240124/extracted/bin/ld.lld",
-      "sha256": "744f3e46fe02a0ff882d9a69f1b20d67ee2d217df38070f018dd7b7c9d23d0b2"
+    "llvm_ld_lld": {
+      "path": "~/.cache/llvm-18.1.8-x86_64/extracted/bin/ld.lld",
+      "sha256": "c0780aba2b1d128d554db6a5519a82d4fc9e883a6185000734216c482f84db13"
     },
     "host_clang_r450784e": {
       "path": "~/Downloads/rea-lk-analysis/rmx3997-custom-gki-build/kernel/prebuilts/clang/host/linux-x86/clang-r450784e/bin/clang",

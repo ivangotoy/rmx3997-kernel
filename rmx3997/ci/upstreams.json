@@ -1,5 +1,5 @@
 {
-  "description": "Every upstream the RMX3997 kernel takes code from, with the exact commit it is at. rmx3997/ci/upstream.py checks them weekly; modes lts-merge, security-backports and subtree (AOSP and the owner's own forks) are applied automatically and released as the next rmx3997-vN when every gate passes; report and release need a manual port: the third-party subtrees SUSFS and Baseband Guard are report components, so their changes are reviewed before they are built. A component that is behind its live upstream and cannot be applied fails the weekly run, and upstream.py fresh fails every build until its pin is current.",
+  "description": "Every upstream the RMX3997 kernel takes code from, with the exact commit it is at. rmx3997/ci/upstream.py checks them weekly; modes lts-merge, security-backports and subtree (AOSP and the owner's own forks) are applied automatically and released as the next rmx3997-vN when every gate passes; report and kernel-org-llvm (the compiler) need a manual port: the third-party subtrees SUSFS and Baseband Guard are report components, so their changes are reviewed before they are built. A component that is behind its live upstream and cannot be applied fails the weekly run, and upstream.py fresh fails every build until its pin is current.",
   "components": {
     "aosp-lts": {
       "mode": "lts-merge",
@@ -134,11 +134,12 @@
       "pin": "e1e9dce98430c5c6f231f7094a8c7f4ecaf50948",
       "note": "installer; rmx_ci.py anykernel fetches the stock tree at the pin and package ships it unmodified with the Image; a pin bump is reviewed by hand"
     },
-    "zyc-clang": {
-      "mode": "release",
-      "github": "ZyCromerZ/Clang",
-      "pin": "14.0.6-20261022-release",
-      "note": "toolchain is a pinned host input; a compiler change needs its own phone-tested candidate"
+    "llvm": {
+      "mode": "kernel-org-llvm",
+      "url": "https://cdn.kernel.org/pub/tools/llvm/files/sha256sums.asc",
+      "series": "18",
+      "pin": "18.1.8",
+      "note": "kernel.org LLVM (ClangBuiltLinux) toolchain, a host input pinned by sha256 in host-inputs.json (llvm_clang, llvm_ld_lld); this entry follows the newest x86_64 release of the pinned major series in kernel.org's signed checksum list. A compiler change is a manual port and needs its own phone-tested candidate"
     }
   }
 }

@@ -2,6 +2,7 @@
 """RMX3997 upstream watcher and automatic release.
 
 check         compare every pinned upstream in upstreams.json with its live branch
+              (the kernel.org LLVM entry: the newest release of its series)
 fresh         freshness gate, no stage needed: one line per component (name, pin,
               live, current|BEHIND); fails if any pin is behind its live
               upstream or any lookup fails
@@ -107,6 +108,14 @@ def load(src=REPO):
 LS_REMOTE_TRIES = 3
 
 
+def live_tip(c):
+    """Live upstream of one manifest component: the newest kernel.org LLVM
+    release of its series, or the head of its git branch."""
+    if c['mode'] == 'kernel-org-llvm':
+        return latest_llvm(c['url'], c['series'])
+    return remote_head(c['url'], c['ref'])
+
+
 def remote_head(url, ref):
     """Live head of one upstream branch (check and fresh). A failed ls-remote
     is repeated up to LS_REMOTE_TRIES times within one GIT_LS_REMOTE_TIMEOUT
@@ -128,17 +137,23 @@ def remote_head(url, ref):
     return lines[0].split()[0]
 
 
-def latest_release(repo):
-    """Tag of the latest GitHub release (anonymous API). A connection error,
-    timeout, truncated answer or HTTP 5xx is repeated, bounded; any other HTTP
-    error (a 403/429 rate limit included) raises at once: the lookup fails
-    closed instead of waiting for a rate-limit window."""
-    url = 'https://api.github.com/repos/%s/releases/latest' % repo
+def latest_llvm(url, series):
+    """Newest kernel.org LLVM release of one major series: the highest
+    <series>.<minor>.<patch> of the llvm-*-x86_64.tar.xz archives named in the
+    checksum list at url (anonymous GET). A connection error, timeout,
+    truncated answer or HTTP 5xx is repeated, bounded; any other HTTP error (a
+    403/429 rate limit included) raises at once, and a list that names no
+    release of the series raises ValueError: the lookup fails closed."""
     for attempt in range(1, TRIES + 1):
-        req = urllib.request.Request(url, headers={'Accept': 'application/vnd.github+json'})
+        req = urllib.request.Request(url)
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
-                return json.load(r)['tag_name']
+                text = r.read().decode('utf-8', 'replace')
+            found = re.findall(r'^[0-9a-f]{64}  llvm-(%s\.\d+\.\d+)-x86_64\.tar\.xz$' % re.escape(series),
+                               text, re.M)
+            if not found:
+                raise ValueError('%s names no llvm-%s.x x86_64 release' % (url, series))
+            return max(found, key=lambda v: tuple(int(x) for x in v.split('.')))
         except urllib.error.HTTPError as e:
             close_response(e)
             if e.code not in (500, 502, 503, 504) or attempt == TRIES:
@@ -159,7 +174,7 @@ def cmd_check(a):
     rows, updates = [], 0
     for name, c in m['components'].items():
         try:
-            tip = latest_release(c['github']) if c['mode'] == 'release' else remote_head(c['url'], c['ref'])
+            tip = live_tip(c)
         except (OSError, KeyError, ValueError) as e:
             die('%s lookup: %s' % (name, e))
         new = tip != c['pin']
@@ -172,7 +187,7 @@ def cmd_check(a):
     (stage / 'check.json').write_text(json.dumps(rows, indent=2) + '\n')
     # check sees only the live heads: a conflict or a change under manual_paths
     # shows first in the candidate step, so these counts go by mode alone.
-    report = sum(r['new'] and m['components'][r['name']]['mode'] in ('report', 'release') for r in rows)
+    report = sum(r['new'] and m['components'][r['name']]['mode'] in ('report', 'kernel-org-llvm') for r in rows)
     print('updates: %d (%d to apply in the candidate step, %d report-only; conflicts and '
           'manual-port files show only there)' % (updates, updates - report, report))
     env = os.environ.get('FORGEJO_ENV') or os.environ.get('GITHUB_ENV')
@@ -188,7 +203,7 @@ def cmd_fresh(a):
     behind, failed = [], []
     for name, c in m['components'].items():
         try:
-            live = latest_release(c['github']) if c['mode'] == 'release' else remote_head(c['url'], c['ref'])
+            live = live_tip(c)
         except (SystemExit, OSError, KeyError, ValueError) as e:
             if not isinstance(e, SystemExit):
                 print('FAIL: %s lookup: %s' % (name, e), flush=True)
@@ -347,7 +362,7 @@ def cmd_candidate(a):
         if not r['new']:
             res['status'] = 'current'
             continue
-        if c['mode'] in ('report', 'release'):
+        if c['mode'] in ('report', 'kernel-org-llvm'):
             res['status'] = 'report'
             res['detail'] = c.get('note', 'manual update')
             if c.get('carried'):
@@ -884,7 +899,7 @@ def cmd_report(a):
         link = compare_url(components.get(r['name']), r['pin'], r['tip']) \
             if st not in ('current', 'applied') and r['pin'] != r['tip'] else None
         detail += (' - ' + link) if link else ''
-        # tip of a release-mode component is a GitHub tag name: third-party text too
+        # tip of a kernel-org-llvm component is read from a downloaded list: third-party text too
         lines.append('| %s | %s | %s | %s%s |' % (r['name'], inert(r['pin'][:12], cell=True),
                                                   inert(r['tip'][:12], cell=True), st, detail))
     lines += ['', '**Result:** ' + inert(res)]

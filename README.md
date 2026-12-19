@@ -22,7 +22,7 @@ come from Forgejo Actions; see Releases for downloads.
 | Device | realme 12x 5G, RMX3997, EU variant (EX01), Dimensity 6100+ (MT6835) |
 | Device ROM | RMX3997_16.0.5.1300(EX01) |
 | Kernel | Linux 5.15.227, Android13-5.15 GKI KMI8 |
-| Compiler | ZyC Clang 18.0.0git (LLVM `3dea0aa8`), Full LTO, strict CFI |
+| Compiler | kernel.org LLVM 18.1.8 (ClangBuiltLinux clang, LLVM `3b5b5c1e`), Full LTO, strict CFI |
 | Default TCP congestion control | `bbr3` (BBRv3 backport); upstream `bbr` still available |
 | Metamodule support | NoMount protocol 23 (metamodule versionCode 1116) |
 
@@ -54,7 +54,7 @@ sources, except where the stock vendor modules of this device rule it out:
 | RCU lazy | Lazy RCU callback batching, built in (`CONFIG_RCU_LAZY=y`) but off by default as in the GKI defconfig (`CONFIG_RCU_LAZY_DEFAULT_OFF=y`); enable it with the boot parameter `rcutree.enable_rcu_lazy=1` on CPUs whose callbacks are offloaded (`rcu_nocbs`). |
 | MGLRU | Multi-generational LRU page reclaim, built in and enabled by default (`CONFIG_LRU_GEN=y`, `CONFIG_LRU_GEN_ENABLED=y`), as in the GKI 6.6 kernel. |
 | ARM64 optimizations | Memory prefetch and 16-byte clear-page alignment. |
-| Full LTO | Full Clang LTO, ZyC Clang 18 (the same compiler as the GKI 6.6 kernel). |
+| Full LTO | Full Clang LTO, kernel.org LLVM 18.1.8 (the same compiler as the GKI 6.6 kernel). |
 
 Not built: ZRAM multi-compression (`CONFIG_ZRAM_MULTI_COMP`). Linux 5.15 has
 no such option (the GKI 6.6 kernel gets it from 6.6), and on this device ZRAM
@@ -122,8 +122,8 @@ zram driver.
 ## Building
 
 `rmx3997/config/production.config` is the configuration; `olddefconfig` must
-reproduce it byte for byte. `rmx3997/ci/build.sh STAGE` is the build: ZyC Clang
-18 with LLD, Full LTO, `-j16` inside a systemd scope (MemoryHigh 12G,
+reproduce it byte for byte. `rmx3997/ci/build.sh STAGE` is the build: kernel.org
+LLVM 18.1.8 clang with LLD, Full LTO, `-j16` inside a systemd scope (MemoryHigh 12G,
 MemoryMax 16G) under a resource guard that aborts before host memory runs out.
 `make` itself runs in a bubblewrap sandbox (`rmx3997/ci/sandbox.sh`): only
 `/usr`, `/etc`, the source tree and the toolchain inputs (read-only) and the
@@ -190,8 +190,8 @@ weekly upstream job built and published itself) is not built again.
 One run does the following, and any failed gate fails the run:
 
 1. Checks out the exact commit, optionally pinned with the `expected_sha` input.
-2. Verifies the host-local inputs against `rmx3997/ci/host-inputs.json`: ZyC
-   Clang 18 and LLD, the host Clang and pahole, the whole host Clang r450784e,
+2. Verifies the host-local inputs against `rmx3997/ci/host-inputs.json`: the
+   kernel.org LLVM 18.1.8 clang and LLD, the host Clang and pahole, the whole host Clang r450784e,
    NDK r23 sysroot and kernel-build-tools trees, the stock OEM module corpus
    (489 files). None of these are in the repository. It also checks that the
    release signing key matches `rmx3997/ci/release-signers` and signs, and
@@ -275,7 +275,8 @@ the host-local inputs and passes only on the build host.
 `rmx3997/ci/upstreams.json` lists every upstream the kernel takes code from
 and the exact commit it is at: AOSP `android13-5.15-lts`, the AOSP
 `android13-5.15` security branch, BakaSU, SUSFS, NoMount, Baseband Guard, the
-BBRv3 donor (WildKernels/kernel_patches), DroidSpaces, AnyKernel3 and ZyC Clang. `python3 -I rmx3997/ci/upstream.py verify`
+BBRv3 donor (WildKernels/kernel_patches), DroidSpaces, AnyKernel3 and the kernel.org LLVM
+toolchain (its newest 18.x release). `python3 -I rmx3997/ci/upstream.py verify`
 checks that the vendored files equal those pins.
 
 `.forgejo/workflows/upstream-rmx3997.yml` runs every Monday (and on manual
@@ -296,7 +297,9 @@ pushed):
   whether the move changed a donor file listed as `carried` in
   `upstreams.json`: when none changed, the move needs only a reviewed pin
   update; otherwise a manual port and a pin update.
-- ZyC Clang: never applied automatically; it needs a manual port and a pin
+- kernel.org LLVM: never applied automatically; the entry follows the newest
+  x86_64 release of the pinned major series (18) in kernel.org's checksum list,
+  and a new release needs a manual port and a pin
   update.
 - AnyKernel3: never applied automatically; a new upstream commit needs a
   reviewed pin update, and the build then ships that stock tree. A release of
