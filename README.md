@@ -63,8 +63,8 @@ zram driver.
 
 **Root and security tooling**
 
-- BakaSU (KernelSU fork) built in from the `ivangotoy/BakaSU` fork, SUSFS `50603784` (v2.4.0)
-- NoMount on the upstream track (owner fork `ivangotoy/nomount` `main`), protocol 23
+- BakaSU (KernelSU fork) built in from the `ivangotoy/BakaSU` fork, SUSFS `9817513a` (v2.4.0)
+- NoMount on the upstream track (owner fork `ivangotoy/nomount` `main`), protocol 24
 - Baseband Guard built in
 - CFI enforced for both kernel and OEM modules, stack protector strong
 - MGLRU built in and enabled by default
