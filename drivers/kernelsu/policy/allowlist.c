@@ -417,6 +417,9 @@ int ksu_get_uid_policy_snapshot(struct ksu_get_uid_policy_snapshot_cmd *cmd, str
     cmd->count = count;
 #ifndef CONFIG_KSU_DISABLE_MANAGER
     cmd->manager_appid = READ_ONCE(ksu_last_manager_appid);
+    // "none" is a u16 there, but all 32 bits here
+    if (cmd->manager_appid == (u16)KSU_INVALID_APPID)
+        cmd->manager_appid = KSU_INVALID_APPID;
 #else
     cmd->manager_appid = 0;
 #endif
@@ -632,6 +635,22 @@ out_path:
     return err;
 }
 
+// the rename itself may reach the disk much later (f2fs: with the next checkpoint)
+static void sync_allow_list_dir(void)
+{
+    struct file *dir = filp_open(KERNEL_SU_ALLOWLIST_DIR, O_RDONLY | O_DIRECTORY, 0);
+    int err;
+
+    if (IS_ERR(dir)) {
+        pr_err("save_allow_list open dir failed: %ld\n", PTR_ERR(dir));
+        return;
+    }
+    err = vfs_fsync(dir, 0);
+    if (err)
+        pr_err("save_allow_list sync dir failed: %d\n", err);
+    filp_close(dir, 0);
+}
+
 void do_persistent_allow_list(void *unused)
 {
     u32 magic = FILE_MAGIC;
@@ -687,6 +706,8 @@ void do_persistent_allow_list(void *unused)
     err = replace_allow_list(fp);
     if (err)
         pr_err("save_allow_list rename failed: %d\n", err);
+    else
+        sync_allow_list_dir();
 
 out:
     revert_creds(saved);
@@ -762,7 +783,11 @@ revert_creds:
 
 void ksu_persistent_allow_list(void)
 {
-    ksu_run_in_init_if_possible(do_persistent_allow_list, NULL);
+    // during the start init is busy and comes to it by itself
+    if (ksu_boot_completed)
+        ksu_run_in_init_now(do_persistent_allow_list, NULL);
+    else
+        ksu_run_in_init_if_possible(do_persistent_allow_list, NULL);
 }
 
 void ksu_load_allow_list(void)

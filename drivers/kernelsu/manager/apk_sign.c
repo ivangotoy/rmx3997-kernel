@@ -136,18 +136,26 @@ static bool check_block(struct file *fp, loff_t *pos, loff_t block_end, u8 *matc
     if (certificate_size > INT_MAX || certificate_size > (u64)(certificates_end - *pos))
         return false;
 
-#define CERT_MAX_LENGTH 1024
+// at least the largest size ksu_handle_dynamic_manager() accepts
+#define CERT_MAX_LENGTH 4096
     if (certificate_size > CERT_MAX_LENGTH) {
         pr_info("cert length overlimit\n");
         return false;
     }
 
-    char cert[CERT_MAX_LENGTH];
-    if (!read_exact(fp, cert, certificate_size, pos, certificates_end))
+    char *cert = kmalloc(certificate_size, GFP_KERNEL);
+    if (!cert)
         return false;
 
+    if (!read_exact(fp, cert, certificate_size, pos, certificates_end)) {
+        kfree(cert);
+        return false;
+    }
+
     unsigned char digest[SHA256_DIGEST_SIZE];
-    if (ksu_sha256(cert, certificate_size, digest)) {
+    int err = ksu_sha256(cert, certificate_size, digest);
+    kfree(cert);
+    if (err) {
         pr_info("sha256 error\n");
         return false;
     }
@@ -237,10 +245,11 @@ static bool has_v1_signature_file(struct file *fp)
 static __always_inline bool check_v2_signature(char *path, u8 *signature_index)
 {
     unsigned char buffer[0x10] = { 0 };
-    u32 cd_offset;
+    u32 cd_offset, cd_size;
+    u32 zip64_locator_magic;
     u64 size_of_block, size_of_block_at_head;
 
-    loff_t pos, pairs_end, file_size;
+    loff_t pos, pairs_end, file_size, eocd_offset;
 
     bool v2_signing_valid = false;
     int v2_signing_blocks = 0;
@@ -268,6 +277,7 @@ static __always_inline bool check_v2_signature(char *path, u8 *signature_index)
             if (!read_exact(fp, &magic, sizeof(magic), &pos, file_size))
                 goto clean;
             if (magic == 0x06054b50) {
+                eocd_offset = pos - sizeof(magic);
                 break;
             }
         }
@@ -277,9 +287,24 @@ static __always_inline bool check_v2_signature(char *path, u8 *signature_index)
         }
     }
 
-    pos += 12;
+    // Android finds no v2 signature and takes a v1 one when a ZIP64 locator stands right before the
+    // EOCD or the central directory does not end at it (ApkSigningBlockUtils.findSignature)
+    if (eocd_offset >= 20) {
+        pos = eocd_offset - 20;
+        if (!read_exact(fp, &zip64_locator_magic, sizeof(zip64_locator_magic), &pos, file_size))
+            goto clean;
+        if (zip64_locator_magic == 0x07064b50)
+            goto clean;
+    }
+
+    pos = eocd_offset + 12;
+    // size of central directory
+    if (!read_exact(fp, &cd_size, sizeof(cd_size), &pos, file_size))
+        goto clean;
     // offset of central directory
     if (!read_exact(fp, &cd_offset, sizeof(cd_offset), &pos, file_size))
+        goto clean;
+    if ((u64)cd_offset + cd_size != (u64)eocd_offset)
         goto clean;
     if (cd_offset < 0x20)
         goto clean;
@@ -371,7 +396,7 @@ static int set_expected_size(const char *val, const struct kernel_param *kp)
 {
     int rv = param_set_uint(val, kp);
     ksu_unregister_manager_by_signature_index(KSU_SIGNATURE_INDEX_KSU_DEBUG);
-    ksu_register_manager(ksu_debug_manager_appid, KSU_SIGNATURE_INDEX_KSU_DEBUG);
+    ksu_register_manager(ksu_debug_manager_appid, KSU_SIGNATURE_INDEX_KSU_DEBUG, 0);
     pr_info("ksu_manager_appid set to %d\n", ksu_debug_manager_appid);
     return rv;
 }

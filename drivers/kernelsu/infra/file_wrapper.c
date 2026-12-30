@@ -76,53 +76,85 @@ static loff_t ksu_wrapper_llseek(struct file *fp, loff_t off, int flags)
     return orig->f_op->llseek(data->orig, off, flags);
 }
 
+// A tty follows O_NONBLOCK of the file it is given, but fcntl only changes the wrapper's. orig is shared with the
+// caller of su, so do not touch its flags: if they differ, hand over a copy which is only valid during the call.
+static struct file *ksu_wrapper_follow_nonblock(struct file *fp, struct file *copy)
+{
+    struct ksu_file_wrapper *data = fp->private_data;
+    struct file *orig = data->orig;
+    if (!((fp->f_flags ^ orig->f_flags) & O_NONBLOCK)) {
+        return orig;
+    }
+    // Since 6.18 struct file has a const member and can't be assigned.
+    memcpy(copy, orig, sizeof(*copy));
+    copy->f_flags = (orig->f_flags & ~O_NONBLOCK) | (fp->f_flags & O_NONBLOCK);
+    return copy;
+}
+
 static ssize_t ksu_wrapper_read(struct file *fp, char __user *ptr, size_t sz, loff_t *off)
 {
     struct ksu_file_wrapper *data = fp->private_data;
     struct file *orig = data->orig;
-    return orig->f_op->read(orig, ptr, sz, off);
+    struct file copy;
+    return orig->f_op->read(ksu_wrapper_follow_nonblock(fp, &copy), ptr, sz, off);
 }
 
 static ssize_t ksu_wrapper_write(struct file *fp, const char __user *ptr, size_t sz, loff_t *off)
 {
     struct ksu_file_wrapper *data = fp->private_data;
     struct file *orig = data->orig;
-    return orig->f_op->write(orig, ptr, sz, off);
+    struct file copy;
+    return orig->f_op->write(ksu_wrapper_follow_nonblock(fp, &copy), ptr, sz, off);
 }
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 16, 0)
 static ssize_t ksu_wrapper_read_iter(struct kiocb *iocb, struct iov_iter *iovi)
 {
-    struct ksu_file_wrapper *data = iocb->ki_filp->private_data;
+    struct file *fp = iocb->ki_filp;
+    struct ksu_file_wrapper *data = fp->private_data;
     struct file *orig = data->orig;
-    iocb->ki_filp = orig;
-    return orig->f_op->read_iter(iocb, iovi);
+    struct file copy;
+    iocb->ki_filp = ksu_wrapper_follow_nonblock(fp, &copy);
+    ssize_t ret = orig->f_op->read_iter(iocb, iovi);
+    // AIO and io_uring drop their reference to the file through ki_filp.
+    iocb->ki_filp = fp;
+    return ret;
 }
 
 static ssize_t ksu_wrapper_write_iter(struct kiocb *iocb, struct iov_iter *iovi)
 {
-    struct ksu_file_wrapper *data = iocb->ki_filp->private_data;
+    struct file *fp = iocb->ki_filp;
+    struct ksu_file_wrapper *data = fp->private_data;
     struct file *orig = data->orig;
-    iocb->ki_filp = orig;
-    return orig->f_op->write_iter(iocb, iovi);
+    struct file copy;
+    iocb->ki_filp = ksu_wrapper_follow_nonblock(fp, &copy);
+    ssize_t ret = orig->f_op->write_iter(iocb, iovi);
+    iocb->ki_filp = fp;
+    return ret;
 }
 #endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
 static int ksu_wrapper_iopoll(struct kiocb *kiocb, struct io_comp_batch *icb, unsigned int v)
 {
-    struct ksu_file_wrapper *data = kiocb->ki_filp->private_data;
+    struct file *fp = kiocb->ki_filp;
+    struct ksu_file_wrapper *data = fp->private_data;
     struct file *orig = data->orig;
     kiocb->ki_filp = orig;
-    return orig->f_op->iopoll(kiocb, icb, v);
+    int ret = orig->f_op->iopoll(kiocb, icb, v);
+    kiocb->ki_filp = fp;
+    return ret;
 }
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 1, 0)
 static int ksu_wrapper_iopoll(struct kiocb *kiocb, bool spin)
 {
-    struct ksu_file_wrapper *data = kiocb->ki_filp->private_data;
+    struct file *fp = kiocb->ki_filp;
+    struct ksu_file_wrapper *data = fp->private_data;
     struct file *orig = data->orig;
     kiocb->ki_filp = orig;
-    return orig->f_op->iopoll(kiocb, spin);
+    int ret = orig->f_op->iopoll(kiocb, spin);
+    kiocb->ki_filp = fp;
+    return ret;
 }
 #endif
 
@@ -512,12 +544,16 @@ static const struct dentry_operations ksu_file_wrapper_d_ops = { .d_dname = ksu_
 #define ksu_anon_inode_create_getfile_compat anon_inode_create_getfile
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 16, 0)
 #define ksu_anon_inode_create_getfile_compat anon_inode_getfile_secure
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0)
+#else
 // There is no anon_inode_create_getfile in 4.19, but it's not difficult to implement it.
 // https://cs.android.com/android/kernel/superproject/+/common-android12-5.10:common/fs/anon_inodes.c;l=58-125;drc=0d34ce8aa78e38affbb501690bcabec4df88620e
 
 // Borrow kernel's anon_inode_mnt, so that we don't need to mount one by ourselves.
 static struct vfsmount *anon_inode_mnt __read_mostly;
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0) && !defined(KSU_COMPAT_HAS_ALLOC_ANON_INODE)
+static const struct address_space_operations *anon_inode_aops __read_mostly;
+#endif
 
 static struct inode *ksu_anon_inode_make_secure_inode(const char *name, const struct inode *context_inode)
 {
@@ -531,10 +567,37 @@ static struct inode *ksu_anon_inode_make_secure_inode(const char *name, const st
         return ERR_PTR(-ENODEV);
     }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 13, 0) || defined(KSU_COMPAT_HAS_ALLOC_ANON_INODE)
     inode = alloc_anon_inode(anon_inode_mnt->mnt_sb);
     if (IS_ERR(inode))
         return inode;
     inode->i_flags &= ~S_PRIVATE;
+#else
+    // 3.13- anon_inode_mkinode() was private to fs/anon_inodes.c.
+    // but impl that was very easy for us, so we just copy it here.
+    // https://elixir.bootlin.com/linux/v3.12/source/fs/anon_inodes.c#L60-L85
+
+    inode = new_inode_pseudo(anon_inode_mnt->mnt_sb);
+    if (!inode)
+        return ERR_PTR(-ENOMEM);
+    inode->i_ino = get_next_ino();
+    // inode->i_fop = &anon_inode_fops; <-- we no need this. we will replace later.
+
+    inode->i_mapping->a_ops = anon_inode_aops;
+
+    /*
+	* Mark the inode dirty from the very beginning,
+	* that way it will never be moved to the dirty
+	* list because mark_inode_dirty() will think
+	* that it already _is_ on the dirty list.
+	*/
+    inode->i_state = I_DIRTY;
+    inode->i_mode = S_IRUSR | S_IWUSR;
+    inode->i_uid = current_fsuid();
+    inode->i_gid = current_fsgid();
+    // inode->i_flags |= S_PRIVATE; <-- we no need this. we don't want it private
+    inode->i_atime = inode->i_mtime = inode->i_ctime = CURRENT_TIME;
+#endif
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0) || defined(KSU_OPTIONAL_HAS_INIT_SEC_ANON)
     error = security_inode_init_security_anon(inode, &qname, context_inode);
     if (error) {
@@ -550,6 +613,10 @@ static struct file *ksu_anon_inode_create_getfile_compat(const char *name, const
 {
     struct inode *inode;
     struct file *file;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0) && !defined(KSU_COMPAT_HAS_ALLOC_FILE_PSEUDO)
+    struct qstr qname = { .name = name, .len = strlen(name) };
+    struct path path;
+#endif
 
     if (fops->owner && !try_module_get(fops->owner))
         return ERR_PTR(-ENOENT);
@@ -560,12 +627,31 @@ static struct file *ksu_anon_inode_create_getfile_compat(const char *name, const
         goto err;
     }
 
-    file = alloc_file_pseudo(inode, anon_inode_mnt, name, flags & (O_ACCMODE | O_NONBLOCK), fops);
+    flags &= O_ACCMODE | O_NONBLOCK;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) || defined(KSU_COMPAT_HAS_ALLOC_FILE_PSEUDO)
+    file = alloc_file_pseudo(inode, anon_inode_mnt, name, flags, fops);
     if (IS_ERR(file))
         goto err_iput;
+#else
+    // 4.19- didn't have alloc_file_pseudo, so we need to do it manually.
+    path.dentry = d_alloc_pseudo(anon_inode_mnt->mnt_sb, &qname);
+    if (!path.dentry) {
+        file = ERR_PTR(-ENOMEM);
+        goto err_iput;
+    }
+    path.mnt = mntget(anon_inode_mnt);
+    d_instantiate(path.dentry, inode);
 
+    file = alloc_file(&path, OPEN_FMODE(flags), fops);
+    if (IS_ERR_OR_NULL(file)) {
+        // The dentry owns the inode now. Before 3.9 alloc_file returned NULL.
+        path_put(&path);
+        file = file ?: ERR_PTR(-ENFILE);
+        goto err;
+    }
+    file->f_flags = flags;
+#endif
     file->f_mapping = inode->i_mapping;
-
     file->private_data = priv;
 
     return file;
@@ -576,13 +662,25 @@ err:
     module_put(fops->owner);
     return file;
 }
-#else // KERNEL_VERSION < 4.19
-struct file *ksu_anon_inode_create_getfile_compat(const char *name, const struct file_operations *fops, void *priv,
-                                                  int flags, const struct inode *context_inode)
-{
-    return anon_inode_getfile(name, fops, priv, flags);
-}
 #endif
+
+// Descriptors which are one open file have to stay one behind the wrapper: the shell clears O_NONBLOCK left behind by a
+// program on stdin only. su puts each wrapper in place before it asks for the next one, so it is found there.
+static struct file *ksu_get_stdio_wrapper(struct file *orig)
+{
+    int fd;
+    for (fd = 0; fd <= 2; fd++) {
+        struct file *fp = fget(fd);
+        if (!fp) {
+            continue;
+        }
+        if (fp->f_op->release == ksu_wrapper_release && ((struct ksu_file_wrapper *)fp->private_data)->orig == orig) {
+            return fp;
+        }
+        fput(fp);
+    }
+    return NULL;
+}
 
 int ksu_install_file_wrapper(int fd)
 {
@@ -596,6 +694,13 @@ int ksu_install_file_wrapper(int fd)
 
     out_fd = get_unused_fd_flags(O_CLOEXEC);
     if (out_fd < 0) {
+        ret = out_fd;
+        goto done;
+    }
+
+    wrapper_file = ksu_get_stdio_wrapper(orig_file);
+    if (wrapper_file) {
+        fd_install(out_fd, wrapper_file);
         ret = out_fd;
         goto done;
     }
@@ -676,13 +781,16 @@ done:
 
 void __init ksu_file_wrapper_init(void)
 {
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0) && LINUX_VERSION_CODE < KERNEL_VERSION(5, 16, 0)
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 16, 0)
     static const struct file_operations tmp = { .owner = THIS_MODULE };
     struct file *dummy = anon_inode_getfile("dummy", &tmp, NULL, 0);
     if (IS_ERR(dummy)) {
         pr_err("file_wrapper: initialize anon_inode_mnt failed, can't get file: %ld\n", PTR_ERR(dummy));
         return;
     }
+#if LINUX_VERSION_CODE < KERNEL_VERSION(3, 13, 0)
+    anon_inode_aops = dummy->f_mapping->a_ops;
+#endif
     anon_inode_mnt = dummy->f_path.mnt;
     if (unlikely(!anon_inode_mnt)) {
         pr_err("file_wrapper: initialize anon_inode_mnt failed, got NULL\n");
