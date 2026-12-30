@@ -5,14 +5,14 @@
       "mode": "lts-merge",
       "url": "https://android.googlesource.com/kernel/common",
       "ref": "android13-5.15-lts",
-      "pin": "cb2c70971551f1ab832c72a3ad5c22e50aaad6c8",
-      "snapshot": "38abc8e17def4f1a4568ce8fc59c206c9390159e"
+      "pin": "8b79ce9d46441da0afd983e2c79886da5d8d0ae8",
+      "snapshot": "9188106793ee57530a633bcbf89a5f60999a68dd"
     },
     "aosp-security": {
       "mode": "security-backports",
       "url": "https://android.googlesource.com/kernel/common",
       "ref": "android13-5.15",
-      "pin": "93ea9e11b9775514c49f3a39a3118c738d6673b5"
+      "pin": "f0804c70c8ba1d2b6e84a49c7d7c0e04be05e37b"
     },
     "bakasu": {
       "mode": "subtree",
