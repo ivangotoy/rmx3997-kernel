@@ -854,8 +854,8 @@ def cmd_release(a):
                 die('asset upload %s returned HTTP %d' % (p.name, st))
             asset = json.loads(body)
             # The job token cannot download draft-release files (web route, 404),
-            # so verify the stored size through the API here. Byte-level checks
-            # are done by the owner before publishing (sha256 files are attached).
+            # so verify the stored size through the API here. The bytes are
+            # checked after publishing, by the anonymous read-back below.
             st, body = api('GET', '%s/releases/%d/assets/%d' % (base, rel['id'], asset['id']), token)
             if st != 200 or json.loads(body).get('size') != p.stat().st_size:
                 die('asset %s: stored size does not match (HTTP %d)' % (p.name, st))
@@ -892,8 +892,8 @@ def cmd_release(a):
 
 # ------------------------------------------------------------ GitHub copy
 # The GitHub mirror receives git refs from the Forgejo push mirror; this copies
-# the published Forgejo release (ZIP and checksum, the same bytes) on top of
-# the mirrored tag. It never creates or moves a tag, never edits an existing
+# the published Forgejo release (ZIP, checksum and signature, the same bytes) on
+# top of the mirrored tag. It never creates or moves a tag, never edits an existing
 # release and never deletes anything.
 GH_API = 'https://api.github.com'
 

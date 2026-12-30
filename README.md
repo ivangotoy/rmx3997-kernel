@@ -126,15 +126,17 @@ reproduce it byte for byte. `rmx3997/ci/build.sh STAGE` is the build: kernel.org
 LLVM 18.1.8 clang with LLD, Full LTO, `-j16` inside a systemd scope (MemoryHigh 12G,
 MemoryMax 16G) under a resource guard that aborts before host memory runs out.
 `make` itself runs in a bubblewrap sandbox (`rmx3997/ci/sandbox.sh`): only
-`/usr`, `/etc`, the source tree and the toolchain inputs (read-only) and the
+`/usr`, `/etc`, the source tree with the Git object stores it borrows from,
+the toolchain inputs (read-only) and the
 build output directories (writable) exist inside; the home directory and its
 credentials and keys, the docker and D-Bus sockets, the network and other
 processes are not reachable, and the environment holds only the build
 variables.
 
 The toolchain, pahole, the whole host Clang r450784e, NDK r23 sysroot and
-kernel-build-tools trees (every file and symlink below them) and the stock OEM
-module corpus used for the ABI checks are host-local inputs pinned in
+kernel-build-tools trees (every file and symlink below them), the stock OEM
+module corpus and stock BTF used for the ABI checks, the boot image layout
+template and `avbtool` are host-local inputs pinned in
 `rmx3997/ci/host-inputs.json`;
 they are not in the repository, so a bare clone is not a complete build
 environment.
@@ -193,7 +195,9 @@ One run does the following, and any failed gate fails the run:
 2. Verifies the host-local inputs against `rmx3997/ci/host-inputs.json`: the
    kernel.org LLVM 18.1.8 clang and LLD, the host Clang and pahole, the whole host Clang r450784e,
    NDK r23 sysroot and kernel-build-tools trees, the stock OEM module corpus
-   (489 files). None of these are in the repository. It also checks that the
+   (489 files), the stock BTF, the boot image layout template and `avbtool`.
+   None of these are in the repository. `bpftool` and `lz4` must be installed.
+   It also checks that the
    release signing key matches `rmx3997/ci/release-signers` and signs, and
    that the build sandbox starts and cannot reach that key.
 3. Freshness gate (`python3 -I rmx3997/ci/upstream.py fresh`): compares every pin
@@ -218,7 +222,8 @@ One run does the following, and any failed gate fails the run:
    the OEM security guard writes. CRCs cannot see these changes; this gate
    rejects the 5.15.223 build that had SysV IPC in slot 4.
 7. Packages the ZIP from the pinned AnyKernel3 tree, unmodified, plus the
-   `Image`, and fails if the member set breaks the package contract or the
+   `Image` and `rmx3997-provenance.json`, builds a `boot_b` image that stays on
+   the host, and fails if the member set breaks the package contract or the
    kernel or any ZIP member contains a host build path.
 8. Signs the ZIP with the release signing key (a host-local input, checked by
    step 2 against `rmx3997/ci/release-signers`) and uploads only the ZIP, its
@@ -228,7 +233,9 @@ One run does the following, and any failed gate fails the run:
    uploads the same three files and checks them byte for byte against the
    Forgejo release. It never creates or moves a tag on GitHub.
 
-The kernel release string comes from the built commit (`-g<sha12>`).
+The kernel release string names the built commit (`-g<sha12>`), or the tag when
+the build checkout has it, as in the weekly job and a `release_tag` run
+(`5.15.227-android13-8-rmx3997-v30`).
 
 If a tag's Forgejo release is published but its GitHub copy failed, a manual
 dispatch with `github_release_tag` set to that `rmx3997-vN` tag runs only the
@@ -364,11 +371,17 @@ vendor firmware, proprietary module or signing material is redistributed.
 
 ## Repository layout
 
-`rmx3997/config/` seed configuration and KMI symbol list.
-`rmx3997/build-argv.json`, `build-environment.json` recorded build invocation.
-`rmx3997/delivery-provenance.json` machine-readable history of every delivery,
-including superseded ones.
-`rmx3997/development/` staged build, packaging and acceptance tooling.
+`rmx3997/config/` build configuration (`production.config`) and KMI symbol list.
+`rmx3997/ci/` build, gate, release and upstream scripts with their pins;
+`.forgejo/workflows/` runs them.
+`rmx3997/build-argv.json`, `build-environment.json` make arguments and
+environment of delivery E with today's compiler path; the current build is
+`rmx3997/ci/build.sh`.
+`rmx3997/delivery-provenance.json` machine-readable record of the development
+deliveries up to E (2026-11-06); the `rmx3997-vN` releases are in the History
+table.
+`rmx3997/development/` the current resource guard, packager and regression
+tests, and historical tooling (see its README).
 `rmx3997/installer/`, `rmx3997/provider/`, `approved-baseline.json` and the
 config fragments are earlier interfaces kept for provenance; they are not
 current entry points. Their shell scripts carry shellcheck directives (the
@@ -408,6 +421,10 @@ packager are re-recorded for those comment lines.
 | `rmx3997-v26` | 5.15.227 | BakaSU symbol hiding: the kernel symbol table no longer carries the BakaSU names the hiding list lacked (the `__initstub__` form of the kernelsu init stub, the `setup_ksu_cred_*` helpers, the supercall handlers, the `selinux_hide` statics); NoMount `9da2115e` from the owner fork (metamodule 1098, kernel source unchanged) |
 | `rmx3997-v27` | 5.15.227 | Compiler: kernel.org LLVM 18.1.8 (was ZyC Clang 18.0.0git). Upstream update: 2 `android13-5.15` security fixes (FUSE-BPF backing file lookup gated on the connection, kbuild ordering), BakaSU `df0e5a2f` (`v4.2.0-rc3-ci32`; UID policy notifications, fastbootd rescue, KernelSU toolkit support removed upstream) with its new names hidden from the symbol table, SUSFS v2.4.0 at `50603784` (reviewed, nothing to take), NoMount `f5c59c3f` from the owner fork (metamodule 1116, kernel source unchanged); BBRv3 donor and DroidSpaces pins reviewed |
 | `rmx3997-v30` | 5.15.227 | Upstream update: BakaSU `c14e0e17` |
+
+`rmx3997-v27` is a tag without a release: its build failed, and its changes
+first shipped in `rmx3997-v30`. The numbers 28 and 29 were withdrawn and are
+not used again.
 
 Earlier development deliveries (baseline, networking, parity, D1, D2, E) are
 recorded in `rmx3997/delivery-provenance.json`.

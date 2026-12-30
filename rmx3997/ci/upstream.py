@@ -518,7 +518,7 @@ def remote_refs(url, token, *patterns):
     die('ls-remote %s failed %d times' % (url, TRIES))
 
 
-# Numbers of rmx3997-vN tags deleted after a broken build: never used again.
+# Numbers of withdrawn rmx3997-vN releases whose tags were deleted: never used again.
 RETIRED_TAG_NUMBERS = frozenset({28, 29})
 
 
@@ -884,7 +884,7 @@ def inert(text, cell=False):
 def compare_url(c, pin, tip):
     """Web link to the upstream diff pin..tip, for the review of a moved
     component the run did not apply. Built from the tracked manifest url and
-    full commit ids only: a release tip is a third-party tag name."""
+    full commit ids only: a kernel.org LLVM tip is a version number."""
     if not c or not all(re.fullmatch(r'[0-9a-f]{40}', x or '') for x in (pin, tip)):
         return None
     u = urllib.parse.urlsplit(c.get('url') or '')

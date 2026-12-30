@@ -2,7 +2,7 @@
 
 The current build (`../ci/build.sh` with `../config/production.config`) and
 installation are described in the [repository README](../../README.md).
-Delivery history: [delivery-provenance.json](../delivery-provenance.json).
+Development deliveries up to E: [delivery-provenance.json](../delivery-provenance.json).
 
 | Interface | Status |
 | --- | --- |
@@ -15,12 +15,12 @@ Delivery history: [delivery-provenance.json](../delivery-provenance.json).
 | `package-oem-candidate.py` | Current shared inspect/package functions: the release ZIP is stock WildKernels AnyKernel3 at the `anykernel3` pin of `../ci/upstreams.json`, unmodified, plus the Image. The RMX installer adaptation (`wk-anykernel/`) was removed and remains in git history. |
 | `bakasu-susfs.config`, `features.config`, any local `full-feature-oem.config` | Historical seeds/experimental feature selections; not current validated production configuration. |
 | `prepare-core-delivery.py`, `delivery-core/`, `config-parity-inventory*`, `inventory.py`, `retained-artifact-check.json` | Earlier baseline snapshots/inventories; artifact identities and assumptions are historical. |
-| `full-feature-*`, `run-target.py` and other feature/donor experiments | Historical feature investigation/test interfaces; no claim that their full feature inventory is enabled or currently accepted. |
+| `full-feature-*`, `run-target.py` and every file here that no other row names | Historical feature investigation/test interfaces; no claim that their full feature inventory is enabled or currently accepted. |
 | `package-provider-candidate.py`, `installer-ufs-run.py`, `../provider/`, provider guest tests and installer repair notes | Retired replacement-provider delivery and checkpoint transaction; not the OEM-preserving production installer. |
 | `test-wk-anykernel-guest.py`, `wk-anykernel-guest-*`, `wk-anykernel-write-error-tests.sh` where locally retained | Historical installer validation fixtures. Their existence/setup is not a new execution or current phone confirmation. |
 
 Unpublished local experiments may be present in an existing developer checkout.
 They are not dependencies of the current config/installer path. Old absolute
 paths and recorded commands are provenance for their original workspaces;
-they do not establish a reproducible relocated build. Use the canonical
-preparation entry and supply the matching external prerequisites explicitly.
+they do not establish a reproducible relocated build. Build with
+`../ci/build.sh`; its host inputs are pinned in `../ci/host-inputs.json`.
