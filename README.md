@@ -24,7 +24,7 @@ come from Forgejo Actions; see Releases for downloads.
 | Kernel | Linux 5.15.227, Android13-5.15 GKI KMI8 |
 | Compiler | kernel.org LLVM 18.1.8 (ClangBuiltLinux clang, LLVM `3b5b5c1e`), Full LTO, strict CFI |
 | Default TCP congestion control | `bbr3` (BBRv3 backport); upstream `bbr` still available |
-| Metamodule support | NoMount protocol 23 (metamodule versionCode 1116) |
+| Metamodule support | NoMount protocol 24 (metamodule versionCode 1335) |
 
 ## Features
 
