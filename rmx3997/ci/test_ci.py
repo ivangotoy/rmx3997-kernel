@@ -460,7 +460,7 @@ class GitTokenNotInArgv(unittest.TestCase):
         secret = upstream.base64.b64encode(b'x-access-token:made-up-token').decode()
         self.assertFalse([x for x in argv if 'made-up-token' in x or secret in x], argv)
         self.assertEqual(env.get('GIT_CONFIG_VALUE_0'), 'Authorization: basic ' + secret)
-        self.assertNotIn('GIT_CONFIG_VALUE_0', upstream.GIT_ENV)
+        self.assertNotIn(secret, ' '.join(upstream.GIT_ENV.values()))
 
 
 class GitNetworkTimeout(unittest.TestCase):
