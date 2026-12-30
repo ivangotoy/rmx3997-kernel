@@ -125,7 +125,7 @@
       "mode": "report",
       "url": "https://github.com/ravindu644/Droidspaces-OSS",
       "ref": "main",
-      "pin": "0595f961392fe755ef0da6dacc592064d41cc3a7",
+      "pin": "0fd9cc57c4f87491b045b8089ea73e35a244ba6f",
       "carried": [
         "Documentation/resources/kernel-patches/GKI/below-kernel-6.12/001.GKI-below-6.12-fix_sysvipc_kabi_1_2_3.patch"
       ],
