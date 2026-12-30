@@ -110,7 +110,7 @@
       "mode": "report",
       "url": "https://github.com/WildKernels/kernel_patches",
       "ref": "main",
-      "pin": "14baf6a7b405cb60405cbbed4dfa6909003cca33",
+      "pin": "1a078026cad1df8d7fa958272821d969257ccfbe",
       "carried": [
         "common/bbrv3/0001-net-tcp-backport-BBRv3-to-android13-5.15-lts.patch",
         "common/ntsync/ntsync_base.patch",
