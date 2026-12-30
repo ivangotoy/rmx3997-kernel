@@ -3609,6 +3609,14 @@ class KallsymsSymbolHide(unittest.TestCase):
         ('t', 'uid_policy_reader_ready'),
         ('t', 'uid_policy_should_umount'),
         ('t', 'update_marker_mode_locked'),
+        # added by BakaSU 5afa8127
+        ('T', '__escape_with_root_profile'),
+        ('t', '__escape_with_root_profile.cfi_jt'),
+        ('b', 'dynamic_manager_changed_scan'),
+        ('t', 'run_in_init'),
+        ('b', 'scan_count'),
+        # older, missed until then
+        ('r', 'kAdbd'),
     )
     # names the lists already carried
     ALREADY = (
