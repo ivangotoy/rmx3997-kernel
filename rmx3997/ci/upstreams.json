@@ -64,7 +64,7 @@
       "mode": "subtree",
       "url": "https://git.digtvbg.com/ivangotoy/nomount",
       "ref": "main",
-      "pin": "f5c59c3f6fc2c4080135c59c969e2fc70422c62a",
+      "pin": "c79b4b0f0407e40b5f9a2deebb8ae56f3c91e35e",
       "paths": {
         "kernel/src/": "fs/nomount/"
       },
@@ -75,6 +75,9 @@
       ],
       "local_modified": [
         "fs/nomount/nomount.c"
+      ],
+      "manual_paths": [
+        "kernel/src/Makefile"
       ],
       "note": "install the matching NoMount metamodule build with this kernel"
     },
