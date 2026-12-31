@@ -371,6 +371,27 @@ class ReleaseConfigMglru(unittest.TestCase):
         self.assertNotIn('CONFIG_LRU_GEN_ENABLED=y', pins['forbidden_config'])
 
 
+class ReleaseConfigUsb(unittest.TestCase):
+    """USB serial, the USB drive gadget and ISO images are built in. CDROM
+    stays off: it puts a member into struct gendisk, and the big-image flag
+    of the CD-ROM gadget is computed, so struct fsg_lun is the stock one."""
+
+    def test_usb_and_iso_options(self):
+        lines = (CI.parent / 'config/production.config').read_text().splitlines()
+        for name in ('USB_ACM', 'USB_SERIAL', 'USB_SERIAL_FTDI_SIO', 'USB_SERIAL_CP210X', 'USB_SERIAL_CH341',
+                     'USB_CONFIGFS_MASS_STORAGE', 'ISO9660_FS', 'JOLIET', 'UDF_FS'):
+            self.assertIn('CONFIG_%s=y' % name, lines)
+        self.assertNotIn('CONFIG_CDROM=y', lines)
+
+    def test_big_image_is_a_dvd_without_a_new_struct_member(self):
+        src = CI.parents[1] / 'drivers/usb/gadget/function'
+        head = (src / 'storage_common.h').read_text()
+        body = head[head.index('struct fsg_lun {'):]
+        self.assertNotIn('dvd', body[:body.index('\n};')])
+        self.assertIn('curlun->num_sectors >= CD_MAX_MSF_SECTORS', head)
+        self.assertNotIn('file too big', (src / 'storage_common.c').read_text())
+
+
 class Bbr3SourceChecks(unittest.TestCase):
     """build.sh stops before any build when the BBRv3 loss hook is not the
     flag-dispatched one of the GKI builds."""
