@@ -85,6 +85,19 @@ do {									\
 #define SS_WRITE_ERROR				0x030c02
 #define SS_WRITE_PROTECTED			0x072700
 
+/* Some used profiles from MMC-3 */
+#define MMC_PROFILE_NONE		0x0000
+#define MMC_PROFILE_CD_ROM		0x0008
+#define MMC_PROFILE_DVD_ROM		0x0010
+
+/*
+ * Maximum number of sectors of CD with MSF addressing.
+ * A bit paranoid value is calculated based on standard
+ * and store_cdrom_address() implementation.
+ * It is assumed that bigger images will be handled as DVD.
+ */
+#define CD_MAX_MSF_SECTORS	((255 * 59 * 74) - (2 * 75))
+
 #define SK(x)		((u8) ((x) >> 16))	/* Sense Key byte, etc. */
 #define ASC(x)		((u8) ((x) >> 8))
 #define ASCQ(x)		((u8) (x))
@@ -125,6 +138,15 @@ struct fsg_lun {
 static inline bool fsg_lun_is_open(struct fsg_lun *curlun)
 {
 	return curlun->filp != NULL;
+}
+
+/*
+ * Too big CD-ROM images are handled as DVD-ROM. Computed from the open image
+ * instead of kept in a new member, so struct fsg_lun stays as in the stock kernel.
+ */
+static inline bool fsg_lun_cd_as_dvd(struct fsg_lun *curlun)
+{
+	return curlun->cdrom && curlun->num_sectors >= CD_MAX_MSF_SECTORS;
 }
 
 /* Default size of buffer length. */
@@ -220,5 +242,7 @@ ssize_t fsg_store_removable(struct fsg_lun *curlun, const char *buf,
 			    size_t count);
 ssize_t fsg_store_inquiry_string(struct fsg_lun *curlun, const char *buf,
 				 size_t count);
+ssize_t fsg_store_forced_eject(struct fsg_lun *curlun, struct rw_semaphore *filesem,
+			       const char *buf, size_t count);
 
 #endif /* USB_STORAGE_COMMON_H */
