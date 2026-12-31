@@ -85,6 +85,10 @@ zram driver.
 - F2FS (OEM appboost and compression kept), ext4, EROFS, CIFS/SMB3
 - NFS client, versions 4.0, 4.1 and 4.2 (no NFS server, no NFSv2/v3)
 - TMPFS xattr and POSIX ACLs
+- ISO9660, Joliet and UDF, so ISO images can be mounted on the phone
+- The phone as USB drive or CD/DVD drive (configfs mass storage): a CD-ROM
+  image over 2.2 GB is shown as a DVD instead of being cut; `forced_eject`
+- USB serial built in: FTDI, CP210x, CH341 (`/dev/ttyUSB*`) and CDC-ACM (`/dev/ttyACM*`)
 - Original realme ZRAM and HybridSwap modules untouched
 - memfd ashmem compatibility shim
 
@@ -422,6 +426,7 @@ packager are re-recorded for those comment lines.
 | `rmx3997-v27` | 5.15.227 | Compiler: kernel.org LLVM 18.1.8 (was ZyC Clang 18.0.0git). Upstream update: 2 `android13-5.15` security fixes (FUSE-BPF backing file lookup gated on the connection, kbuild ordering), BakaSU `df0e5a2f` (`v4.2.0-rc3-ci32`; UID policy notifications, fastbootd rescue, KernelSU toolkit support removed upstream) with its new names hidden from the symbol table, SUSFS v2.4.0 at `50603784` (reviewed, nothing to take), NoMount `f5c59c3f` from the owner fork (metamodule 1116, kernel source unchanged); BBRv3 donor and DroidSpaces pins reviewed |
 | `rmx3997-v30` | 5.15.227 | Upstream update: BakaSU `c14e0e17` |
 | `rmx3997-v31` | 5.15.227 | Upstream update: 11 `android13-5.15` fixes (USB accessory gadget: use after free, races and unbounded HID allocations; USB gadget control endpoint reset; DMA-BUF heap page pool), BakaSU `5afa8127` (`v1.0.0-ci34`) with its new names hidden from the symbol table, NoMount `c79b4b0f` from the owner fork (protocol 24, metamodule 1335), SUSFS v2.4.0 at `9817513a`; BBRv3 donor and DroidSpaces pins reviewed |
+| `rmx3997-v32` | 5.15.227 | USB: serial drivers built in (FTDI, CP210x, CH341), a CD-ROM image over 2.2 GB is shown to the PC as a DVD instead of being cut at 2.36 GB, `forced_eject`; ISO9660, Joliet and UDF images can be mounted on the phone |
 
 `rmx3997-v27` is a tag without a release: its build failed, and its changes
 first shipped in `rmx3997-v30`. The numbers 28 and 29 were withdrawn and are
